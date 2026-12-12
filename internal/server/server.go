@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +31,14 @@ type Server struct {
 	Store    *store.Store
 	Runner   *runner.Runner
 	Registry *registry.Client
+	// ListenAddr is the address the API listens on. Empty or loopback means
+	// the Host header must be a loopback name.
+	ListenAddr string
+	// AllowedOrigins are extra browser origins allowed to call the API
+	// (PHANTOM_ORIGINS); "*" allows all.
+	AllowedOrigins []string
+	// approvals holds pending agent approval requests (id -> chan bool).
+	approvals sync.Map
 	// upstream talks to llama-server; no timeout (generations can be long).
 	upstream http.Client
 }
@@ -52,7 +62,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/chat/completions", s.openAIProxy)
 	mux.HandleFunc("POST /v1/completions", s.openAIProxy)
 	mux.HandleFunc("POST /v1/embeddings", s.openAIProxy)
-	return cors(mux)
+	mux.HandleFunc("GET /ui", s.ui)
+	mux.HandleFunc("GET /ui/{$}", s.ui)
+	mux.HandleFunc("GET /api/skills", s.skills)
+	mux.HandleFunc("POST /api/agent", s.agentRun)
+	mux.HandleFunc("POST /api/agent/approve", s.agentApprove)
+	return s.guard(mux)
 }
 
 // --- model management ---
@@ -531,12 +546,26 @@ func (n *ndjson) send(v any) {
 	}
 }
 
-// cors lets browser apps on this machine call the API.
-func cors(h http.Handler) http.Handler {
+// guard lets browser apps on this machine call the API and keeps every other
+// website out. A request carrying an Origin header comes from a browser page;
+// if that page is not local (or listed in AllowedOrigins) it is refused, which
+// also stops cross-site requests that never trigger a CORS preflight. When the
+// server listens on a loopback address, the Host header must be a loopback name
+// too, which defeats DNS rebinding.
+func (s *Server) guard(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.loopbackOnly() && !isLoopbackHost(r.Host) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
 		origin := r.Header.Get("Origin")
-		if origin != "" && isLocalOrigin(origin) {
+		if origin != "" {
+			if !s.originAllowed(origin) && !sameOrigin(origin, r.Host) {
+				http.Error(w, "forbidden origin", http.StatusForbidden)
+				return
+			}
 			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Add("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 		}
@@ -548,11 +577,61 @@ func cors(h http.Handler) http.Handler {
 	})
 }
 
-func isLocalOrigin(o string) bool {
-	for _, p := range []string{"http://localhost", "http://127.0.0.1", "https://localhost", "tauri://", "http://tauri.localhost", "https://tauri.localhost", "app://"} {
-		if strings.HasPrefix(o, p) {
+// loopbackOnly reports whether Host checking applies: always, unless the
+// server was deliberately bound to a non-loopback address (LAN use).
+func (s *Server) loopbackOnly() bool {
+	if s.ListenAddr == "" {
+		return true
+	}
+	return isLoopbackHost(s.ListenAddr)
+}
+
+// sameOrigin is true for the page this server itself served (the web UI),
+// including when it is opened over the network on a LAN-bound server.
+func sameOrigin(origin, host string) bool {
+	u, err := url.Parse(origin)
+	return err == nil && u.Host != "" && strings.EqualFold(u.Host, host)
+}
+
+func (s *Server) originAllowed(origin string) bool {
+	if isLocalOrigin(origin) {
+		return true
+	}
+	for _, a := range s.AllowedOrigins {
+		if a == "*" || strings.EqualFold(strings.TrimRight(a, "/"), origin) {
 			return true
 		}
+	}
+	return false
+}
+
+// isLoopbackHost accepts "host" or "host:port" for localhost, 127.0.0.0/8 and ::1.
+func isLoopbackHost(hostport string) bool {
+	h := hostport
+	if hh, _, err := net.SplitHostPort(hostport); err == nil {
+		h = hh
+	}
+	h = strings.Trim(h, "[]")
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// isLocalOrigin matches the exact host of an Origin, never a prefix, so
+// "http://localhost.evil.com" is not local.
+func isLocalOrigin(o string) bool {
+	u, err := url.Parse(o)
+	if err != nil || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") {
+		return false
+	}
+	switch u.Scheme {
+	case "tauri", "app":
+		return true
+	case "http", "https":
+		h := strings.ToLower(u.Hostname())
+		return isLoopbackHost(h) || h == "tauri.localhost"
 	}
 	return false
 }

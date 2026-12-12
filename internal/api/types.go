@@ -168,6 +168,7 @@ func ToOpenAI(r *ChatRequest) (*OARequest, error) {
 		out.StreamOptions = map[string]any{"include_usage": true}
 	}
 	callID := 0
+	var pending []string // ids of tool calls still waiting for their result
 	for _, m := range r.Messages {
 		om := oaMessage{Role: m.Role, Content: m.Content}
 		if len(m.Images) > 0 {
@@ -189,9 +190,13 @@ func ToOpenAI(r *ChatRequest) (*OARequest, error) {
 			c := oaToolCall{ID: fmt.Sprintf("call_%d", callID), Type: "function"}
 			c.Function.Name, c.Function.Arguments = tc.Function.Name, string(args)
 			om.ToolCalls = append(om.ToolCalls, c)
+			pending = append(pending, c.ID)
 		}
 		if m.Role == "tool" {
 			om.ToolCallID = fmt.Sprintf("call_%d", callID)
+			if len(pending) > 0 {
+				om.ToolCallID, pending = pending[0], pending[1:]
+			}
 			om.Name = m.ToolName
 		}
 		out.Messages = append(out.Messages, om)

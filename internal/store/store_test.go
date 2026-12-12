@@ -48,3 +48,11 @@ func TestBlobPathRejectsBadDigests(t *testing.T) {
 		}
 	}
 }
+
+func TestParseNameRejectsURLChars(t *testing.T) {
+	for _, n := range []string{"qwen3:0.6b?x=1", "qwen3:a#b", "user/mod%2fel:tag", `a\b`, "a b"} {
+		if _, err := ParseName(n); err == nil {
+			t.Errorf("ParseName(%q) should fail", n)
+		}
+	}
+}
