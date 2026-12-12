@@ -7,6 +7,8 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,7 +36,12 @@ type asset struct {
 	Name string `json:"name"`
 	URL  string `json:"browser_download_url"`
 	Size int64  `json:"size"`
+	// Digest is "sha256:<hex>" when GitHub reports it; verified if present.
+	Digest string `json:"digest"`
 }
+
+// maxDownload caps the llama.cpp archive size.
+const maxDownload = 2 << 30
 
 // DefaultBackend picks the GPU backend that works on most machines:
 // Metal on Apple Silicon, Vulkan elsewhere (it also runs on the CPU).
@@ -155,8 +162,16 @@ func Install(ctx context.Context, dir, backend string, log func(string)) (string
 	if dresp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("download failed: %s", dresp.Status)
 	}
-	if _, err := io.Copy(tmp, dresp.Body); err != nil {
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(dresp.Body, maxDownload+1))
+	if err != nil {
 		return "", err
+	}
+	if n > maxDownload {
+		return "", errors.New("download is larger than expected; aborting")
+	}
+	if want, ok := strings.CutPrefix(a.Digest, "sha256:"); ok && want != hex.EncodeToString(h.Sum(nil)) {
+		return "", errors.New("downloaded llama.cpp does not match GitHub's checksum; aborting")
 	}
 
 	staging := dir + ".new"

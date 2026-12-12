@@ -1,0 +1,35 @@
+{
+  "name": "phantom-vscode",
+  "displayName": "Phantom",
+  "description": "Local AI chat and agent for VS Code, powered by your own models through Phantom.",
+  "version": "0.1.0",
+  "publisher": "phantom",
+  "license": "MIT",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["AI", "Chat"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "phantom", "title": "Phantom", "icon": "media/icon.svg" }]
+    },
+    "views": {
+      "phantom": [{ "type": "webview", "id": "phantom.chat", "name": "Chat" }]
+    },
+    "commands": [
+      { "command": "phantom.openChat", "title": "Phantom: Open Chat" },
+      { "command": "phantom.askSelection", "title": "Phantom: Ask About Selection" },
+      { "command": "phantom.startServer", "title": "Phantom: Start Server" }
+    ],
+    "menus": {
+      "editor/context": [{ "command": "phantom.askSelection", "when": "editorHasSelection", "group": "navigation@9" }]
+    },
+    "configuration": {
+      "title": "Phantom",
+      "properties": {
+        "phantom.host": { "type": "string", "default": "127.0.0.1:11435", "description": "Address of the Phantom server." },
+        "phantom.executable": { "type": "string", "default": "phantom", "description": "Path to the phantom program, used by 'Start Server'." }
+      }
+    }
+  }
+}

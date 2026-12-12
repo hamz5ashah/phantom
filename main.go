@@ -31,6 +31,8 @@ const usage = `Phantom - run AI models on your own computer.
 Usage:
   phantom serve                 Start the API server (Ollama-compatible)
   phantom run MODEL [PROMPT]    Chat with a model (pulls it if needed)
+  phantom agent MODEL [PROMPT]  Chat with a model that can edit files, search the web, use skills
+  phantom ui [--app]            Open the chat window (browser, or app-style window)
   phantom pull MODEL            Download a model
   phantom list                  List downloaded models
   phantom ps                    List loaded models
@@ -47,6 +49,9 @@ Environment:
   PHANTOM_KEEP_ALIVE    How long an idle model stays loaded (default 5m)
   PHANTOM_MAX_LOADED    Models kept in memory at once (default 1)
   PHANTOM_LLAMA_SERVER  Use this llama-server instead of the installed one
+  PHANTOM_SKILLS        Skills folder (default ~/.phantom/skills)
+  PHANTOM_SEARXNG       Use this SearXNG address for web search
+  PHANTOM_ORIGINS       Extra browser origins allowed to call the API
 `
 
 func main() {
@@ -61,6 +66,10 @@ func main() {
 		err = serve()
 	case "run":
 		err = run(args)
+	case "agent":
+		err = agentCmd(args)
+	case "ui", "gui":
+		err = uiCmd(args)
 	case "pull":
 		err = pull(args)
 	case "list", "ls":
@@ -123,7 +132,13 @@ func newServer() (*server.Server, error) {
 	if os.Getenv("PHANTOM_DEBUG") != "" {
 		r.Log = os.Stderr
 	}
-	return &server.Server{Store: st, Runner: r, Registry: &registry.Client{Store: st}}, nil
+	srv := &server.Server{Store: st, Runner: r, Registry: &registry.Client{Store: st}, ListenAddr: host()}
+	for _, o := range strings.Split(os.Getenv("PHANTOM_ORIGINS"), ",") {
+		if o = strings.TrimSpace(o); o != "" {
+			srv.AllowedOrigins = append(srv.AllowedOrigins, o)
+		}
+	}
+	return srv, nil
 }
 
 func serve() error {
@@ -135,7 +150,7 @@ func serve() error {
 	if err != nil {
 		return fmt.Errorf("could not listen on %s: %w", host(), err)
 	}
-	fmt.Fprintf(os.Stderr, "Phantom %s listening on http://%s\n", server.Version, host())
+	fmt.Fprintf(os.Stderr, "Phantom %s listening on http://%s  (chat UI: http://%s/ui)\n", server.Version, host(), host())
 	hs := &http.Server{Handler: srv.Handler()}
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
@@ -458,3 +473,5 @@ func run(args []string) error {
 		}
 	}
 }
+
+func sleep100() { time.Sleep(100 * time.Millisecond) }

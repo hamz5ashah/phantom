@@ -97,7 +97,7 @@ func ParseName(s string) (Name, error) {
 		n.Host = "hf.co"
 	}
 	for _, p := range []string{n.Host, n.Namespace, n.Repo, n.Tag} {
-		if p == "" || p == "." || p == ".." || strings.ContainsAny(p, `\ `) {
+		if p == "" || p == "." || p == ".." || strings.ContainsAny(p, "\\ ?#%\x00") {
 			return Name{}, fmt.Errorf("invalid model name %q", s)
 		}
 	}
@@ -263,7 +263,11 @@ func (s *Store) Delete(name string) error {
 		return err
 	}
 	inUse := map[string]bool{}
-	others, _ := s.List()
+	others, err := s.List()
+	if err != nil {
+		// Could not tell which blobs other models use: keep them all.
+		return nil
+	}
 	for _, o := range others {
 		inUse[o.Manifest.Config.Digest] = true
 		for _, l := range o.Manifest.Layers {

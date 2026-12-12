@@ -29,6 +29,23 @@ phantom setup --backend cpu           # reinstall llama.cpp (vulkan | cpu | cuda
 > packaged for Ollama's own engine and may not load; use the Hugging Face GGUF of
 > the same model instead (`hf.co/...`).
 
+## Chat UI, agent and skills
+
+```bash
+phantom ui                 # chat window in your browser (or: phantom ui --app)
+phantom agent qwen3:4b -d ~/project "add a README section about setup"
+```
+
+The agent can read and edit files in one **workspace folder**, search the web and use **skills**,
+and asks before every edit. Custom instructions go in the UI settings, `~/.phantom/instructions.md`,
+or a `PHANTOM.md` in the workspace. A skill is a folder with a `SKILL.md`
+(`name` and `description` front matter, then instructions) in `~/.phantom/skills` or
+`<workspace>/.phantom/skills`. Web search, skills (all, or each one) and sub-agents can be switched on and off from the chat box and
+Settings, or on the command line with `--no-web`, `--no-skills` and `--no-agents`.
+Skill folders written for Claude (`SKILL.md` with `name` and `description`) also work if copied in;
+ones that rely on scripts need `--shell`. A VS Code extension lives in `vscode/`.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## API
 
 Ollama-compatible (`/api/...`): `chat`, `generate`, `embed`, `embeddings`, `pull`,
@@ -58,6 +75,7 @@ To point an Ollama app at Phantom, set its Ollama address to
 | `PHANTOM_KEEP_ALIVE` | `5m` | How long an idle model stays in memory |
 | `PHANTOM_MAX_LOADED` | `1` | Models kept in memory at once |
 | `PHANTOM_LLAMA_SERVER` | | Use your own `llama-server` build |
+| `PHANTOM_ORIGINS` | | Extra browser origins allowed to call the API (comma-separated, `*` for all). Local apps are always allowed |
 | `PHANTOM_DEBUG` | | Show llama.cpp's output |
 
 ## How it works
