@@ -5,6 +5,17 @@ Run open AI models on your own computer. Phantom downloads models from the
 GPU, and serves an **Ollama-compatible API**, so apps built for Ollama
 (including Ghost) work with it unchanged. It also speaks the OpenAI API.
 
+## Install
+
+Download from the [Releases](../../releases) page:
+
+- **Windows:** `Phantom-Setup-<version>.exe`. It adds a Start menu entry (and optionally a desktop shortcut and the
+  `phantom` command), and offers to download the AI engine (llama.cpp) once. Windows may show a SmartScreen
+  warning because the installer is not code-signed yet; choose "More info" then "Run anyway".
+- **Linux:** `phantom_<version>_amd64.deb` (or `arm64`), then `sudo apt install ./phantom_*.deb`. Phantom appears
+  in the application menu.
+- **Anything else:** the plain `phantom-<os>-<arch>` file, run from a terminal.
+
 ## Quick start
 
 ```bash
@@ -100,5 +111,6 @@ tag is pushed, or from Actions → Build → Run workflow.
 
 ## License
 
-Proprietary, see [LICENSE](LICENSE). llama.cpp and the models keep their own
+Copyright (c) 2026 Syed Hamza Ali Shah. All rights reserved. Proprietary software, see [LICENSE](LICENSE).
+Contact: syedhamzaalishah31324@gmail.com. llama.cpp and the models keep their own
 licenses, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
