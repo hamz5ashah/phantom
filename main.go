@@ -54,7 +54,20 @@ Environment:
   PHANTOM_ORIGINS       Extra browser origins allowed to call the API
 `
 
+// defaultCmd is set at build time for the windowed launcher
+// (-X main.defaultCmd=desktop): started with no arguments it opens the chat
+// window instead of printing help.
+var defaultCmd = ""
+
+const copyright = "Copyright (c) 2026 Syed Hamza Ali Shah. All Rights Reserved.\nProprietary software. Contact: syedhamzaalishah31324@gmail.com"
+
 func main() {
+	if defaultCmd == "desktop" {
+		logToFile() // the windowed build has no console
+		if len(os.Args) < 2 {
+			os.Args = append(os.Args, "ui", "--app")
+		}
+	}
 	if len(os.Args) < 2 {
 		fmt.Print(usage)
 		os.Exit(2)
@@ -82,6 +95,7 @@ func main() {
 		err = doSetup(args)
 	case "version", "--version", "-v":
 		fmt.Println("phantom version", server.Version)
+		fmt.Println(copyright)
 	case "help", "--help", "-h":
 		fmt.Print(usage)
 	default:
@@ -472,6 +486,22 @@ func run(args []string) error {
 			history = history[:len(history)-1]
 		}
 	}
+}
+
+// logToFile sends output to ~/.phantom/desktop.log so problems in the
+// console-less launcher can still be found.
+func logToFile() {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	dir := home + string(os.PathSeparator) + ".phantom"
+	_ = os.MkdirAll(dir, 0o755)
+	f, err := os.OpenFile(dir+string(os.PathSeparator)+"desktop.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return
+	}
+	os.Stdout, os.Stderr = f, f
 }
 
 func sleep100() { time.Sleep(100 * time.Millisecond) }
