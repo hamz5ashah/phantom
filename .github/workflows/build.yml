@@ -61,16 +61,24 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
       - name: Build all platforms
+        id: meta
         run: |
           VERSION=${GITHUB_REF_NAME#v}
           [[ "$GITHUB_REF" == refs/tags/v* ]] || VERSION="0.1.${GITHUB_RUN_NUMBER}"
+          TAG=${GITHUB_REF_NAME}
+          [[ "$GITHUB_REF" == refs/tags/v* ]] || TAG="build-${GITHUB_RUN_NUMBER}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           mkdir dist
           for target in windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/arm64 darwin/amd64; do
             os=${target%/*}; arch=${target#*/}; ext=""; [ "$os" = windows ] && ext=".exe"
@@ -78,6 +86,13 @@ jobs:
               -ldflags "-s -w -X github.com/hamz5ashah/phantom/internal/server.Version=$VERSION" \
               -o "dist/phantom-$os-$arch$ext" .
           done
+          # Windowed launcher: no console window, opens the chat window when started.
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
+            -ldflags "-s -w -H=windowsgui -X main.defaultCmd=desktop -X github.com/hamz5ashah/phantom/internal/server.Version=$VERSION" \
+            -o "dist/phantom-desktop-windows-amd64.exe" .
+          # Linux packages (.deb) for the application menu.
+          bash packaging/linux/build-deb.sh "$VERSION" amd64 dist/phantom-linux-amd64 dist
+          bash packaging/linux/build-deb.sh "$VERSION" arm64 dist/phantom-linux-arm64 dist
           (cd dist && sha256sum * > SHA256SUMS.txt)
       - name: Publish release
         env:
@@ -85,5 +100,41 @@ jobs:
         run: |
           TAG=${GITHUB_REF_NAME}
           [[ "$GITHUB_REF" == refs/tags/v* ]] || TAG="build-${GITHUB_RUN_NUMBER}"
+          # Re-running a tag must not fail because its release already exists:
+          # replace it (the tag itself is kept).
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --yes
+          fi
           gh release create "$TAG" dist/* --title "Phantom $VERSION" --target "$GITHUB_SHA" \
             --notes "Download the file for your system, then run \`phantom serve\`. On first start Phantom downloads llama.cpp for your PC."
+
+  # The Windows installer is compiled on Windows with Inno Setup and added to
+  # the release the job above just created.
+  windows-installer:
+    needs: [release]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      - name: Download the Windows programs from the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir dist
+          gh release download "${{ needs.release.outputs.tag }}" --repo "$GITHUB_REPOSITORY" \
+            -p phantom-windows-amd64.exe -p phantom-desktop-windows-amd64.exe -D dist
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ needs.release.outputs.version }}" packaging\windows\phantom.iss
+          Get-ChildItem dist
+      - name: Add the installer to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ needs.release.outputs.tag }}" dist/Phantom-Setup-*.exe --repo "$GITHUB_REPOSITORY" --clobber
