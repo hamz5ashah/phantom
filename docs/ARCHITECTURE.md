@@ -46,6 +46,7 @@ Why this shape:
 | Multi-step agent | Done: loop with step limit and stop button |
 | CLI mode | Done: `phantom run`, `phantom agent` |
 | GUI mode | Browser window or app-style window (`phantom ui --app`, needs Chrome/Edge/Chromium) |
+| Installers | Windows `Phantom-Setup.exe` (Inno Setup, built in CI) and Linux `.deb`; a windowed launcher (`phantom-desktop.exe`, no console). Not code-signed |
 | Windows + Linux | Cross-compiles and tests run on Linux; Windows needs a real-machine pass |
 | Ollama models | Reuses `~/.ollama/models` (and `OLLAMA_MODELS`); a few newest Ollama-engine models may not load, use the `hf.co/...` GGUF |
 | VS Code extension | First version in `vscode/` (hosts the UI, "Ask about selection") |
@@ -54,7 +55,7 @@ Why this shape:
 
 1. **Verify on real machines.** Windows 10/11 and Ubuntu: `phantom setup`, `phantom run`, `phantom agent`, `phantom ui --app`. Fix path and process issues (llama-server child cleanup on Windows).
 2. **Attachments that can be edited.** Upload files in the UI into a per-chat scratch workspace (`~/.phantom/sessions/<id>`), let the agent edit them, offer download links. Today you attach text for reading, or point the UI at a folder for editing.
-3. **Real desktop app.** Wrap the UI in a native window with Wails (Go, WebView2 on Windows, WebKitGTK on Linux): tray icon, start on login, one installer. The server runs in-process.
+3. **Native window.** The installers exist; the window is still an Edge/Chrome app window. Wrap the UI in Wails (WebView2 on Windows, WebKitGTK on Linux) for a tray icon, start on login and a Quit command. Also: embed version info and the icon in the `.exe` files, and sign them.
 4. **Better agent.** Plan/todo tool, read-only "plan mode", diff preview in the approval card, context compaction for long runs, per-tool allow-lists, MCP client so users can plug in existing tool servers.
 5. **VS Code, round two.** Register Phantom as a language-model provider (`vscode.lm`) so Copilot-style features can use local models; inline-edit and diff view for agent changes; `phantom.executable` auto-detection.
 6. **`phantom doctor`.** Report GPU backend, free RAM, which installed Ollama models are loadable, and why not.

@@ -217,7 +217,8 @@ func uiCmd(args []string) error {
 	if !reachable() {
 		errc := make(chan error, 1)
 		go func() { errc <- serve() }()
-		for i := 0; i < 100 && !reachable(); i++ {
+		// The first start may download llama.cpp, so allow a few minutes.
+		for i := 0; i < 3000 && !reachable(); i++ {
 			select {
 			case err := <-errc:
 				return err
@@ -268,7 +269,12 @@ func openUI(url string, appMode bool) error {
 func appBrowsers() []string {
 	switch runtime.GOOS {
 	case "windows":
-		return []string{"msedge", "chrome", `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`, `C:\Program Files\Google\Chrome\Application\chrome.exe`}
+		return []string{"msedge", "chrome",
+			`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
+			`C:\Program Files\Microsoft\Edge\Application\msedge.exe`,
+			`C:\Program Files\Google\Chrome\Application\chrome.exe`,
+			`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
+			os.Getenv("LOCALAPPDATA") + `\Google\Chrome\Application\chrome.exe`}
 	case "darwin":
 		return []string{"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"}
 	}

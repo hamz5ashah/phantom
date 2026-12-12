@@ -13,3 +13,6 @@ Open the `vscode` folder in VS Code and press F5. No build step.
 
 ## Package it
 `npx @vscode/vsce package` produces a `.vsix` you can install with *Extensions: Install from VSIX*.
+
+---
+Copyright (c) 2026 Syed Hamza Ali Shah. All rights reserved. Proprietary software; see LICENSE. Contact: syedhamzaalishah31324@gmail.com

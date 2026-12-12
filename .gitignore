@@ -2,3 +2,6 @@
 /phantom.exe
 /dist/
 *.partial
+resource_*.syso
+/dist/
+*.exe
