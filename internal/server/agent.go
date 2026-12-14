@@ -17,7 +17,7 @@ import (
 	"github.com/hamz5ashah/phantom/internal/api"
 )
 
-//go:embed ui/index.html ui/desktop.css ui/chat.js ui/models.js
+//go:embed ui/index.html ui/desktop.css ui/chat.js ui/models.js ui/monitor.js
 var desktop embed.FS
 
 func (s *Server) ui(w http.ResponseWriter, _ *http.Request) {
@@ -30,6 +30,7 @@ func (s *Server) ui(w http.ResponseWriter, _ *http.Request) {
 }
 
 type agentRequest struct {
+	Monitor      bool          `json:"monitor,omitempty"`
 	Model        string        `json:"model"`
 	Messages     []api.Message `json:"messages"`
 	Workspace    string        `json:"workspace"`
@@ -69,11 +70,30 @@ func (s *Server) agentRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nd := newNDJSON(w)
+	// The agent may invoke several sequential model turns, including delegated
+	// work. Streaming counts are cumulative within a turn, not deltas.
+	total := tokenUsage{Type: "usage"}
 	cfg := agent.Config{
 		Model: req.Model, Workspace: req.Workspace, Instructions: req.Instructions,
 		AutoApprove: req.Auto, AllowShell: req.Shell, AllowWeb: req.Web, MaxSteps: req.MaxSteps,
 		NoSkills: req.NoSkills, DisabledSkills: req.DisabledSkills, NoSubagents: req.NoAgents,
-		Chat: s.agentChat,
+		Chat: func(ctx context.Context, turn *api.ChatRequest, delta func(string, string)) (*api.Message, error) {
+			turn.Monitor = req.Monitor
+			return s.agentChat(ctx, turn, delta, func(line api.ChatResponse) {
+				if !req.Monitor || line.EvalCount == 0 && line.PromptEvalCount == 0 {
+					return
+				}
+				current := total
+				current.Steps++
+				current.Input += line.PromptEvalCount
+				current.Output += line.EvalCount
+				current.Duration += line.EvalDuration
+				if line.Done {
+					total = current
+				}
+				nd.send(current)
+			})
+		},
 		Emit: func(e agent.Event) { nd.send(e) },
 		Approve: func(ctx context.Context, ev agent.Event) (bool, error) {
 			ch := make(chan bool, 1)
@@ -129,9 +149,17 @@ func (s *Server) skills(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"skills": agent.LoadSkills(ws), "dir": agent.SkillsDir()})
 }
 
+type tokenUsage struct {
+	Steps    int    `json:"steps"`
+	Type     string `json:"type"`
+	Input    int    `json:"prompt_eval_count"`
+	Output   int    `json:"eval_count"`
+	Duration int64  `json:"eval_duration"`
+}
+
 // agentChat runs one model turn through this server's own /api/chat handler,
 // so loading, GPU offload and templates behave exactly as for any client.
-func (s *Server) agentChat(ctx context.Context, req *api.ChatRequest, onDelta func(text, thinking string)) (*api.Message, error) {
+func (s *Server) agentChat(ctx context.Context, req *api.ChatRequest, onDelta func(text, thinking string), onUsage func(api.ChatResponse)) (*api.Message, error) {
 	body, _ := json.Marshal(req)
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, "/api/chat", bytes.NewReader(body))
 	if err != nil {
@@ -159,6 +187,7 @@ func (s *Server) agentChat(ctx context.Context, req *api.ChatRequest, onDelta fu
 		if line.Error != "" {
 			return nil, errors.New(line.Error)
 		}
+		onUsage(line.ChatResponse)
 		if m := line.Message; m != nil {
 			text.WriteString(m.Content)
 			msg.ToolCalls = append(msg.ToolCalls, m.ToolCalls...)

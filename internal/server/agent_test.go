@@ -17,6 +17,7 @@ func TestAgentEndpoint(t *testing.T) {
 		"model":     "qwen3:0.6b",
 		"workspace": t.TempDir(),
 		"max_steps": 2,
+		"monitor":   true,
 		"messages":  []map[string]any{{"role": "user", "content": "hi"}},
 	})
 	defer resp.Body.Close()
@@ -26,9 +27,11 @@ func TestAgentEndpoint(t *testing.T) {
 	}
 	var text strings.Builder
 	var calls, results int
-	var final map[string]any
+	var final, usage map[string]any
 	for _, ev := range lines(t, resp.Body) {
 		switch ev["type"] {
+		case "usage":
+			usage = ev
 		case "text":
 			text.WriteString(ev["text"].(string))
 		case "tool_call":
@@ -47,6 +50,9 @@ func TestAgentEndpoint(t *testing.T) {
 	}
 	if !strings.Contains(text.String(), "echo: ") {
 		t.Errorf("streamed text = %q", text.String())
+	}
+	if usage["prompt_eval_count"] != float64(14) || usage["eval_count"] != float64(6) || usage["steps"] != float64(2) {
+		t.Errorf("agent usage: %v", usage)
 	}
 	if calls != 2 || results != 2 {
 		t.Errorf("calls=%d results=%d, want 2 and 2 (one per step)", calls, results)

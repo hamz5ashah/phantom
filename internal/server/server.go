@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/hamz5ashah/phantom/internal/api"
+	"github.com/hamz5ashah/phantom/internal/monitor"
 	"github.com/hamz5ashah/phantom/internal/registry"
 	"github.com/hamz5ashah/phantom/internal/runner"
 	"github.com/hamz5ashah/phantom/internal/store"
@@ -28,6 +29,7 @@ var Version = "0.1.0"
 
 // Server holds what the handlers need.
 type Server struct {
+	monitor  monitor.Monitor
 	Store    *store.Store
 	Runner   *runner.Runner
 	Registry *registry.Client
@@ -49,6 +51,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "Phantom is running") })
 	mux.HandleFunc("HEAD /{$}", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, map[string]string{"version": Version}) })
+	mux.HandleFunc("GET /api/monitor", func(w http.ResponseWriter, r *http.Request) {
+		if !s.loopbackOnly() {
+			writeErr(w, http.StatusForbidden, errors.New("system readings require a local server"))
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, s.monitor.Read())
+	})
 	mux.HandleFunc("GET /api/tags", s.tags)
 	mux.HandleFunc("GET /api/ps", s.ps)
 	mux.HandleFunc("POST /api/show", s.show)
@@ -284,7 +294,7 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request, req *api.ChatR
 		return
 	}
 
-	asm := &api.Assembler{Model: req.Model, Generate: generate, Start: start, LoadDur: loadDur}
+	asm := &api.Assembler{Monitor: req.Monitor, Model: req.Model, Generate: generate, Start: start, LoadDur: loadDur}
 	if !oa.Stream {
 		var c api.OAResponse
 		if err := json.NewDecoder(resp.Body).Decode(&c); err != nil {

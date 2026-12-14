@@ -9,6 +9,7 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23c96442'/%3E%3Cpath d='M18 50V30a14 14 0 0 1 28 0v20l-5-4-4.5 4-4.5-4-4.5 4z' fill='%23faf9f5'/%3E%3Ccircle cx='27' cy='30' r='2.4' fill='%23262524'/%3E%3Ccircle cx='37' cy='30' r='2.4' fill='%23262524'/%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="/ui/desktop.css" />
+    <script defer src="/ui/monitor.js"></script>
     <script defer src="/ui/chat.js"></script>
     <script defer src="/ui/models.js"></script>
   </head>
@@ -106,7 +107,37 @@
         <span id="location"
           ><svg><use href="#computer" /></svg><span>On this device</span></span
         >
+        <button
+          id="monitorToggle"
+          aria-controls="monitor"
+          aria-expanded="false"
+          aria-label="Performance monitor"
+          title="Performance monitor"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5" /></svg>
+          <span>Monitor</span>
+        </button>
       </header>
+      <section id="monitor" hidden aria-label="Latest reply and system usage">
+        <div id="tokens" title="Input includes context. Agent totals include each model step.">
+          <div class="reading">
+            <span>Tokens</span><strong id="tokenCount">—</strong><span id="tokenSpeed"></span>
+          </div>
+          <span id="tokenDetail">No reply yet</span>
+        </div>
+        <div class="resource" id="cpu" title="System-wide CPU usage">
+          <div class="reading"><span>CPU</span><strong>…</strong></div>
+          <div class="gauge" aria-hidden="true"><i></i></div>
+        </div>
+        <div class="resource" id="ram" title="System memory in use">
+          <div class="reading"><span>RAM</span><strong>…</strong></div>
+          <div class="gauge" aria-hidden="true"><i></i></div>
+        </div>
+        <div class="resource" id="gpu" title="Busiest reported GPU or GPU engine">
+          <div class="reading"><span>GPU</span><strong>…</strong></div>
+          <div class="gauge" aria-hidden="true"><i></i></div>
+        </div>
+      </section>
       <div id="scroll"><div id="thread" role="log"></div></div>
       <footer>
         <div id="welcome">

@@ -43,6 +43,7 @@ type Options struct {
 
 // ChatRequest is the body of POST /api/chat.
 type ChatRequest struct {
+	Monitor   bool            `json:"monitor,omitempty"`
 	Model     string          `json:"model"`
 	Messages  []Message       `json:"messages"`
 	Stream    *bool           `json:"stream,omitempty"`
@@ -144,6 +145,7 @@ type oaToolCall struct {
 
 // OARequest is the body sent to llama-server's /v1/chat/completions.
 type OARequest struct {
+	TimingsPerToken bool              `json:"timings_per_token,omitempty"`
 	Messages        []oaMessage       `json:"messages"`
 	Stream          bool              `json:"stream"`
 	StreamOptions   map[string]any    `json:"stream_options,omitempty"`
@@ -165,6 +167,7 @@ type OARequest struct {
 func ToOpenAI(r *ChatRequest) (*OARequest, error) {
 	out := &OARequest{Stream: r.Stream == nil || *r.Stream}
 	if out.Stream {
+		out.TimingsPerToken = r.Monitor
 		out.StreamOptions = map[string]any{"include_usage": true}
 	}
 	callID := 0
@@ -270,6 +273,9 @@ type oaUsage struct {
 }
 
 type oaTimings struct {
+	CacheN      int     `json:"cache_n"`
+	PromptN     int     `json:"prompt_n"`
+	PredictedN  int     `json:"predicted_n"`
 	PromptMS    float64 `json:"prompt_ms"`
 	PredictedMS float64 `json:"predicted_ms"`
 }
@@ -284,6 +290,7 @@ type OAResponse struct {
 // Assembler turns llama-server output into Ollama responses, accumulating
 // streamed tool-call fragments until they are complete.
 type Assembler struct {
+	Monitor  bool
 	Model    string
 	Generate bool // shape lines as /api/generate responses
 	Start    time.Time
@@ -312,7 +319,14 @@ func (a *Assembler) Chunk(c *OAResponse) *ChatResponse {
 	if text == "" && think == "" {
 		return nil
 	}
-	return a.line(text, think, nil)
+	line := a.line(text, think, nil)
+	if a.Monitor && c.Timings != nil {
+		t := c.Timings
+		line.PromptEvalCount = t.PromptN + t.CacheN
+		line.EvalCount = t.PredictedN
+		line.EvalDuration = int64(t.PredictedMS * float64(time.Millisecond))
+	}
+	return line
 }
 
 // Final is the closing "done" line of a stream.
