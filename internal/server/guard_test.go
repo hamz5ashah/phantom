@@ -73,3 +73,20 @@ func TestGuard(t *testing.T) {
 		t.Errorf("LAN host should be allowed when bound to 0.0.0.0, got %d", got)
 	}
 }
+
+func TestMonitorStaysLocal(t *testing.T) {
+	for _, tc := range []struct {
+		addr   string
+		status int
+	}{
+		{"127.0.0.1:11435", http.StatusOK}, {"0.0.0.0:11435", http.StatusForbidden},
+	} {
+		s := &Server{ListenAddr: tc.addr}
+		req := httptest.NewRequest("GET", "http://127.0.0.1:11435/api/monitor", nil)
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != tc.status {
+			t.Errorf("%s returned %d", tc.addr, rec.Code)
+		}
+	}
+}

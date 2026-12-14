@@ -145,6 +145,7 @@ function renderList() {
   }
 }
 function renderThread() {
+  monitor.showTokens(cur.view.at(-1)?.usage);
   const t = $('#thread');
   t.replaceChildren();
   $('main').classList.toggle('start', !cur.view.length);
@@ -279,7 +280,9 @@ async function send() {
   const model = $('#model').value;
   const a = addAsst(model),
     parts = [];
-  cur.view.push({ role: 'asst', model, parts });
+  const reply = { role: 'asst', model, parts };
+  cur.view.push(reply);
+  monitor.showTokens(null, true);
   const waiting = document.createElement('div');
   waiting.className = 'waiting';
   waiting.textContent = 'Preparing reply…';
@@ -288,7 +291,7 @@ async function send() {
   bottom();
   ctrl = new AbortController();
   try {
-    const request = { model, messages: cur.history };
+    const request = { model, messages: cur.history, monitor: true };
     if (agent)
       Object.assign(request, {
         workspace: cfg.workspace,
@@ -309,6 +312,16 @@ async function send() {
     }
     let answer = '';
     await stream(agent ? '/api/agent' : '/api/chat', request, ctrl.signal, (ev) => {
+      if (ev.prompt_eval_count || ev.eval_count) {
+        reply.usage = {
+          input: ev.prompt_eval_count || 0,
+          output: ev.eval_count || 0,
+          ns: ev.eval_duration || 0,
+          steps: ev.steps || 1,
+        };
+        monitor.showTokens(reply.usage);
+      }
+      if (ev.type === 'usage') return;
       waiting.remove();
       if (agent) return handle(a, parts, ev);
       if (ev.message?.content) {
@@ -325,6 +338,7 @@ async function send() {
     errLine(a, message);
   } finally {
     waiting.remove();
+    monitor.showTokens(reply.usage);
     setBusy(false);
     save();
   }
@@ -582,6 +596,7 @@ fetch('/api/version')
     $('#version').textContent = 'v' + data.version;
   })
   .catch(() => {});
+monitor.init();
 toggles();
 newConv();
 if (P.get('prompt')) {

@@ -23,3 +23,26 @@ func TestToolResultsPairWithTheirCalls(t *testing.T) {
 			oa.Messages[2].ToolCallID, oa.Messages[3].ToolCallID, calls[0].ID, calls[1].ID)
 	}
 }
+
+func TestProgressUsesEngineCounts(t *testing.T) {
+	text := "many tokens in one chunk"
+	response := &OAResponse{Choices: []oaChoice{{Delta: &oaDelta{Content: &text}}}, Timings: &oaTimings{CacheN: 8, PromptN: 20, PredictedN: 4, PredictedMS: 30}}
+	for _, on := range []bool{true, false} {
+		req, err := ToOpenAI(&ChatRequest{Monitor: on})
+		if err != nil || req.TimingsPerToken != on {
+			t.Fatal("timing option", err)
+		}
+		asm := Assembler{Monitor: on}
+		row := asm.Chunk(response)
+		if on && (row.PromptEvalCount != 28 || row.EvalCount != 4 || row.EvalDuration != 30000000) {
+			t.Fatalf("wrong counts: %+v", row)
+		}
+		if !on && row.EvalCount != 0 {
+			t.Fatal("timings leaked into normal stream")
+		}
+		asm.Chunk(&OAResponse{Usage: &oaUsage{PromptTokens: 29, CompletionTokens: 5}})
+		if final := asm.Final(); final.EvalCount != 5 || final.PromptEvalCount != 29 {
+			t.Fatal("did not use final usage")
+		}
+	}
+}

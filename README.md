@@ -29,6 +29,20 @@ The desktop view uses your installed browser. **Chat** uses the local model.
 Switch to **Agent** for workspace tools. Small models can struggle with
 multi-step tasks. Review proposed edits before approving them.
 
+## Performance monitor
+
+Use **Monitor** in the top right to show or hide the compact panel. It remembers
+your preference. Input and output totals follow the current or most recent
+reply in the open chat. Input includes context, and agent runs include the
+model calls made at each step. Speed measures generated tokens per second.
+
+On Windows and Linux, CPU, RAM and GPU usage are system-wide. The panel
+samples about every two seconds while visible. Windows uses the busiest
+reported GPU engine. Linux reads GPU busy counters exposed by the driver or
+uses an existing NVIDIA driver utility. Missing readings show **N/A**.
+No extra downloads are needed. The hardware endpoint is disabled on LAN
+servers.
+
 ## Choose a model
 
 Open **Models** and click a row to use that model. You can also switch in the
