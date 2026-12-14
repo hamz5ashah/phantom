@@ -2,7 +2,7 @@
 
 ## llama.cpp
 
-Windows and Linux packages include the CPU runtime from
+Windows and Linux packages include the CPU and Vulkan runtime from
 https://github.com/ggml-org/llama.cpp/releases/tag/b13171.
 The original license files are retained in the runtime directory.
 

@@ -33,7 +33,7 @@ UninstallDisplayIcon={app}\phantom.ico
 UninstallDisplayName={#AppName}
 OutputDir=..\..\dist
 OutputBaseFilename=Phantom-Setup-{#AppVersion}
-Compression=lzma2
+Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
@@ -53,7 +53,7 @@ Name: "addtopath"; Description: "Add Phantom to PATH, so the ""phantom"" command
 
 [Files]
 Source: "..\..\dist\windows-amd64\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs
-Source: "..\..\dist\windows-amd64\starter\*"; DestDir: "{app}\starter"; Flags: ignoreversion recursesubdirs
+Source: "..\..\dist\windows-amd64\starter\*"; DestDir: "{app}\starter"; Flags: ignoreversion recursesubdirs nocompression
 Source: "..\..\dist\windows-amd64\phantom.exe"; DestDir: "{app}"; DestName: "phantom.exe"; Flags: ignoreversion
 Source: "..\..\dist\windows-amd64\phantom-desktop.exe"; DestDir: "{app}"; DestName: "phantom-desktop.exe"; Flags: ignoreversion
 Source: "..\assets\phantom.ico"; DestDir: "{app}"; Flags: ignoreversion

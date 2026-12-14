@@ -33,7 +33,7 @@ async function html(prompt) {
     return `<body style="font:13px var(--vscode-font-family);color:var(--vscode-foreground);padding:12px">
       <p>The Phantom server is not running at <code>${baseUrl()}</code>.</p>
       <p><a href="command:phantom.startServer">Start server</a> &nbsp;·&nbsp; <a href="command:phantom.openChat">Retry</a></p>
-      <p style="opacity:.7">Install Phantom and pull a model first: <code>phantom pull qwen3:4b</code></p></body>`;
+      <p style="opacity:.7">The Windows and Linux packages include a starter model.</p></body>`;
   }
   const q = new URLSearchParams();
   const dir = workspaceDir();

@@ -21,6 +21,7 @@ import (
 // Progress is reported while pulling; it matches Ollama's /api/pull stream.
 type Progress struct {
 	Status    string `json:"status"`
+	Model     string `json:"model,omitempty"`
 	Digest    string `json:"digest,omitempty"`
 	Total     int64  `json:"total,omitempty"`
 	Completed int64  `json:"completed,omitempty"`
@@ -92,7 +93,7 @@ func (c *Client) Pull(ctx context.Context, name string, progress func(Progress))
 	if err := c.Store.SaveManifest(n, kept); err != nil {
 		return err
 	}
-	progress(Progress{Status: "success"})
+	progress(Progress{Status: "success", Model: n.String()})
 	return nil
 }
 

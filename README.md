@@ -7,9 +7,11 @@ GPU, and serves an **Ollama-compatible API**, so apps built for Ollama
 
 ## Install
 
-Windows and Linux packages include the llama.cpp CPU engine and Qwen3 0.6B
+Windows and Linux packages include the llama.cpp engine with CPU and Vulkan support and Qwen3 0.6B
 (Q4_K_M, about 523 MB for the model). Once installed, the first chat works
-offline. Use **Models** for optional larger models. Web search needs internet
+offline. Phantom uses CPU when no compatible Vulkan device is available.
+Windows and Linux builds have no engine downloader. The legacy setup command
+reports the local engine path. Only optional models require a download. Web search needs internet
 and is off by default for new profiles.
 
 Choose a package from [Releases](../../releases) that mentions the bundled engine.
@@ -26,6 +28,19 @@ Choose a package from [Releases](../../releases) that mentions the bundled engin
 The desktop view uses your installed browser. **Chat** uses the local model.
 Switch to **Agent** for workspace tools. Small models can struggle with
 multi-step tasks. Review proposed edits before approving them.
+
+## Choose a model
+
+Open **Models** and click a row to use that model. You can also switch in the
+message box without losing the conversation. The selection persists in the
+current browser profile. Each reply shows which model produced it.
+
+- Use **Download** to add a model from Ollama or Hugging Face.
+- Use **Import GGUF** to copy a trusted, single-file GGUF model from your
+  computer. Allow disk space for a copy. The original stays in place.
+- Use the refresh button to see models added in another app. Phantom reads
+  local Ollama manifests without changing them. A custom `PHANTOM_MODELS`
+  path limits discovery to that directory and the included starter model.
 
 ## Quick start
 
@@ -90,7 +105,7 @@ To point an Ollama app at Phantom, set its Ollama address to
 | Variable | Default | Meaning |
 |---|---|---|
 | `PHANTOM_HOST` | `127.0.0.1:11435` | Address to listen on / connect to |
-| `PHANTOM_MODELS` | `~/.ollama/models` if it exists, else `~/.phantom/models` | Where models are stored (models downloaded with Ollama are reused) |
+| `PHANTOM_MODELS` | `~/.phantom/models` | Where models are stored (models downloaded with Ollama are reused) |
 | `PHANTOM_KEEP_ALIVE` | `5m` | How long an idle model stays in memory |
 | `PHANTOM_MAX_LOADED` | `1` | Models kept in memory at once |
 | `PHANTOM_LLAMA_SERVER` | | Use your own `llama-server` build |
@@ -105,7 +120,7 @@ To point an Ollama app at Phantom, set its Ollama address to
 - `internal/runner`: starts one `llama-server` per loaded model with the GGUF's
   own chat template, supports GPU offload with a custom engine, and unloads idle models.
 - `internal/server`: the HTTP API; translates Ollama requests to llama.cpp.
-- `internal/setup`: downloads the right official llama.cpp build for your PC.
+- `internal/setup`: online setup for the standalone macOS CLI only.
 
 ## Building
 
@@ -117,13 +132,13 @@ go build -o dist/linux-amd64/phantom .
 dist/linux-amd64/phantom ui
 ```
 
-For optional GPU builds, set `PHANTOM_LLAMA_SERVER` to the custom executable
-or set `PHANTOM_RUNTIME` before using `phantom setup --backend vulkan` and
-keep it set when starting Phantom. A plain Go build contains only the client
-and server. Keep the runtime and starter directories next to the executable.
+The package builder verifies the engine, weights, model config and license
+against pinned SHA-256 checksums. Keep the runtime and starter directories
+beside the executable. Set `PHANTOM_LLAMA_SERVER` to override the engine.
 
-Releases for Windows, Linux and macOS are built by GitHub Actions when a `v*`
-tag is pushed, or from Actions → Build → Run workflow.
+A change to `VERSION` merged into main publishes the matching GitHub release
+after the test and package jobs pass. Update `packaging/RELEASE.md` before
+bumping the version. Version tags and manual workflow builds are also supported.
 
 ## License
 

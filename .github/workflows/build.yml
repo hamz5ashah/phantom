@@ -14,8 +14,29 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Determine package version and release intent
+        id: meta
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          tag=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag=$GITHUB_REF_NAME
+            version=${tag#v}
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tag="build-$GITHUB_RUN_NUMBER"
+          elif [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" == push ]] && ! git diff --quiet HEAD^1 HEAD -- VERSION; then
+            tag="v$version"
+          fi
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
@@ -31,12 +52,15 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
-      - name: Build
-        run: go build -o phantom .
-      - name: Install llama.cpp (CPU)
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: ./phantom setup --backend cpu
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build with the packaged engine
+        run: |
+          python packaging/bundle.py linux-amd64 --runtime-only
+          mv dist/linux-amd64/runtime .
+          go build -o phantom .
+          ./phantom setup
       - name: Pull, chat, list, delete
         run: |
           ./phantom serve > serve.log 2>&1 &
@@ -67,7 +91,7 @@ jobs:
     timeout-minutes: 35
     env:
       TARGET: ${{ matrix.os }}-${{ matrix.arch }}
-      VERSION: 0.1.${{ github.run_number }}
+      VERSION: ${{ needs.test.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -79,7 +103,6 @@ jobs:
       - name: Stage verified engine and starter model
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"; fi
           python packaging/bundle.py "$TARGET"
           mkdir out
       - name: Include Microsoft C++ runtime alongside llama-server
@@ -129,6 +152,8 @@ jobs:
         run: |
           export HTTP_PROXY=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1 NO_PROXY=127.0.0.1
           if [[ $TARGET == windows-* ]]; then app="/c/Phantom Test/phantom.exe"; else app=installed/usr/bin/phantom; fi
+          "$app" setup | grep -i 'runtime'
+          "$app" setup --backend vulkan | grep -i 'runtime'
           "$app" list | grep qwen3
           reply=$("$app" run qwen3:0.6b "Say hello /no_think")
           test -n "$reply"
@@ -140,8 +165,8 @@ jobs:
           retention-days: 3
 
   release:
-    needs: desktop
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [test, desktop, e2e]
+    if: needs.test.outputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -157,10 +182,16 @@ jobs:
       - name: Publish complete packages
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.test.outputs.tag }}
+          VERSION: ${{ needs.test.outputs.version }}
         run: |
-          VERSION=${GITHUB_REF_NAME#v}
-          TAG=${GITHUB_REF_NAME}
-          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then VERSION="0.1.${GITHUB_RUN_NUMBER}"; TAG="build-${GITHUB_RUN_NUMBER}"; fi
+          set -euo pipefail
+          test -s "dist/Phantom-Setup-$VERSION.exe"
+          for arch in amd64 arm64; do
+            test -s "dist/phantom_${VERSION}_$arch.deb"
+            test -s "dist/phantom-linux-$arch.tar.gz"
+            test -s "dist/phantom-windows-$arch.zip"
+          done
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath \
               -ldflags "-s -w -X github.com/hamz5ashah/phantom/internal/server.Version=$VERSION" \
@@ -168,4 +199,4 @@ jobs:
           done
           (cd dist && sha256sum * > SHA256SUMS.txt)
           gh release create "$TAG" dist/* --title "Phantom $VERSION" --target "$GITHUB_SHA" \
-            --notes "Windows and Linux include llama.cpp CPU and Qwen3 0.6B. Install or extract the complete archive. macOS CLI requires online setup."
+            --notes-file packaging/RELEASE.md

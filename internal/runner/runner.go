@@ -206,7 +206,7 @@ func (l *Loaded) dead() bool {
 
 func (r *Runner) start(ctx context.Context, m Model) (*Loaded, error) {
 	if r.Binary == "" {
-		return nil, errors.New("llama-server was not found; run `phantom setup` first")
+		return nil, errors.New("Phantom runtime is missing. Repair the installation")
 	}
 	port, err := freePort()
 	if err != nil {

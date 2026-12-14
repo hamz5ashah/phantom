@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -24,7 +23,6 @@ import (
 	"github.com/hamz5ashah/phantom/internal/registry"
 	"github.com/hamz5ashah/phantom/internal/runner"
 	"github.com/hamz5ashah/phantom/internal/server"
-	"github.com/hamz5ashah/phantom/internal/setup"
 	"github.com/hamz5ashah/phantom/internal/store"
 )
 
@@ -39,7 +37,7 @@ Usage:
   phantom list                  List downloaded models
   phantom ps                    List loaded models
   phantom rm MODEL              Delete a model
-  phantom setup [--backend B]   Optional custom engine (vulkan, cpu, cuda, metal)
+  phantom setup                 Check the local inference engine
   phantom version               Show the version
 
 Models: any Ollama library name (qwen3, llama3.2:3b, gemma3:4b ...) or a
@@ -136,15 +134,9 @@ func newServer() (*server.Server, error) {
 	}
 	root := filepath.Dir(exe)
 	st.Bundled = &store.Store{Dir: filepath.Join(root, "starter")}
-	bin := runner.FindBinary(setup.RuntimeDir())
-	if bin == "" {
-		if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
-			return nil, errors.New("Phantom runtime missing. Reinstall the complete package or extract the entire archive")
-		}
-		bin, err = setup.Install(context.Background(), setup.RuntimeDir(), "", func(s string) { fmt.Fprintln(os.Stderr, s) })
-		if err != nil {
-			return nil, err
-		}
+	bin, err := enginePath("")
+	if err != nil {
+		return nil, err
 	}
 	r := &runner.Runner{Binary: bin}
 	if v := os.Getenv("PHANTOM_KEEP_ALIVE"); v != "" {
@@ -389,23 +381,22 @@ func rm(args []string) error {
 }
 
 func doSetup(args []string) error {
-	backend := ""
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--backend" && i+1 < len(args) {
-			backend = args[i+1]
-			i++
-		} else if v, ok := strings.CutPrefix(args[i], "--backend="); ok {
-			backend = v
-		}
+	var backend string
+	switch {
+	case len(args) == 0:
+	case len(args) == 2 && args[0] == "--backend":
+		backend = args[1]
+	case len(args) == 1 && strings.HasPrefix(args[0], "--backend="):
+		backend = strings.TrimPrefix(args[0], "--backend=")
+	default:
+		return errors.New("usage: phantom setup")
 	}
-	if backend == "" {
-		if bin := runner.FindBinary(setup.RuntimeDir()); bin != "" {
-			fmt.Println("Engine ready at", bin)
-			return nil
-		}
+	bin, err := enginePath(backend)
+	if err != nil {
+		return err
 	}
-	_, err := setup.Install(context.Background(), setup.RuntimeDir(), backend, func(s string) { fmt.Println(s) })
-	return err
+	fmt.Println("Local engine:", bin)
+	return nil
 }
 
 func run(args []string) error {

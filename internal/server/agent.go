@@ -3,7 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"io"
@@ -17,15 +17,16 @@ import (
 	"github.com/hamz5ashah/phantom/internal/api"
 )
 
-//go:embed ui/index.html
-var uiHTML []byte
+//go:embed ui/index.html ui/desktop.css ui/chat.js ui/models.js
+var desktop embed.FS
 
 func (s *Server) ui(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	// The page talks to this server only.
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self' vscode-webview: vscode-file:")
-	w.Write(uiHTML)
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; frame-ancestors 'self' vscode-webview: vscode-file:")
+	b, _ := desktop.ReadFile("ui/index.html")
+	w.Write(b)
 }
 
 type agentRequest struct {

@@ -1,4 +1,4 @@
-"""Stage a self-contained CPU runtime and starter model beside Phantom."""
+"""Stage a self-contained CPU + Vulkan runtime and starter model beside Phantom."""
 from pathlib import Path
 import hashlib
 import json
@@ -9,10 +9,10 @@ import tarfile
 import zipfile
 
 ENGINES = {
-    "linux-amd64": ("ubuntu-x64.tar.gz", "9dfd06783e12d2d03db426fa77497f380acea847b8b3ce1c24b9d6b11b401e9b"),
-    "linux-arm64": ("ubuntu-arm64.tar.gz", "3e4742f96a224d3e28f5eddb9e35dbe69927e63f9abde50fd42231038c4e237d"),
-    "windows-amd64": ("win-cpu-x64.zip", "5d91f747a77f5418ba825ec7f6b7a51c31fdbada720a51ad6ba3c3982525fbef"),
-    "windows-arm64": ("win-cpu-arm64.zip", "ce9979d10ef19cda45ffcec16fe32ccb390ab25b3316ddf2ccf4246cbbd12c98"),
+    "linux-amd64": ("ubuntu-vulkan-x64.tar.gz", "40233e459624654c2d05cc4e43df51c3072be4ac255e3d83e69380fe1a2708b0"),
+    "linux-arm64": ("ubuntu-vulkan-arm64.tar.gz", "ca976ee4314b0555021d4592864b46f0529731bb13defbcd88d3b035d03c139f"),
+    "windows-amd64": ("win-vulkan-x64.zip", "71436f810fce3195ce5f90603184cc14da31f5401c60d1624ef8c723ff74a0cd"),
+    "windows-arm64": ("win-vulkan-arm64.zip", "4c2ad3b5f810514ab27c8ff7de22aa9d43df7abda6717867481056d79605c225"),
 }
 CACHE = Path("dist/cache")
 CACHE.mkdir(parents=True, exist_ok=True)
@@ -29,7 +29,7 @@ def fetch(url, name, checksum):
     return path
 
 
-def stage(target):
+def stage_runtime(target):
     suffix, digest = ENGINES[target]
     root = Path("dist") / target
     runtime = root / "runtime"
@@ -59,6 +59,15 @@ def stage(target):
         if item.suffix == ".exe" or (not item.suffix and item.name.startswith(("llama", "ggml-"))):
             item.unlink()
 
+    # Both are loadable backends. The CPU code must work without a Vulkan driver.
+    for pattern in ("*ggml-vulkan.*", "*ggml-cpu*"):
+        if not any(runtime.glob(pattern)):
+            raise RuntimeError(f"Missing backend {pattern} for {target}")
+
+
+def stage(target):
+    stage_runtime(target)
+    root = Path("dist") / target
     starter = root / "starter"
     blobs = starter / "blobs"
     blobs.mkdir(parents=True, exist_ok=True)
@@ -83,4 +92,7 @@ def stage(target):
 
 
 if __name__ == "__main__":
-    stage(sys.argv[1])
+    if sys.argv[2:] == ["--runtime-only"]:
+        stage_runtime(sys.argv[1])
+    else:
+        stage(sys.argv[1])

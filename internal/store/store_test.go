@@ -91,3 +91,45 @@ func TestBundledFallback(t *testing.T) {
 	}
 	check(bundle)
 }
+
+func TestPhantomAndOllamaLibraries(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PHANTOM_MODELS", "")
+	t.Setenv("OLLAMA_MODELS", t.TempDir())
+	s, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := mustParse(t, "phantom-only:1")
+	if err := s.SaveManifest(n, &Manifest{}); err != nil {
+		t.Fatal(err)
+	}
+	for i, other := range s.external {
+		if err := other.SaveManifest(n, &Manifest{}); err != nil {
+			t.Fatal(err)
+		}
+		name := mustParse(t, []string{"external:1", "ollama:1"}[i])
+		if err := other.SaveManifest(name, &Manifest{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reopened, err := Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := reopened.List()
+	if err != nil || len(all) != 3 {
+		t.Fatalf("want 3 unique models, got %d: %v", len(all), err)
+	}
+	for _, m := range all {
+		got, err := reopened.Get(m.Name.String())
+		if err != nil || got.source != m.source || (m.Name == n) != (got.source == reopened) {
+			t.Fatalf("wrong model source for %v", m.Name)
+		}
+	}
+	if reopened.Delete("external:1") == nil {
+		t.Fatal("wrote to external library")
+	}
+}

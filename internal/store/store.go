@@ -120,31 +120,30 @@ func (n Name) String() string {
 type Store struct {
 	Dir string
 	// Bundled is a read-only fallback. All writes go to Dir.
-	Bundled *Store
+	Bundled  *Store
+	external []*Store
 }
 
-// Default opens the models directory: PHANTOM_MODELS, else an existing Ollama
-// models folder (same layout, so models downloaded with Ollama are reused),
-// else ~/.phantom/models.
+// Default always keeps Phantom downloads in the same directory. Installing
+// Ollama later must not hide them or redirect writes into a shared library.
 func Default() (*Store, error) {
-	dir := os.Getenv("PHANTOM_MODELS")
-	if dir == "" {
+	s := &Store{Dir: os.Getenv("PHANTOM_MODELS")}
+	if s.Dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return nil, err
 		}
-		dir = filepath.Join(home, ".phantom", "models")
-		for _, ollama := range []string{os.Getenv("OLLAMA_MODELS"), filepath.Join(home, ".ollama", "models")} {
-			if ollama == "" {
+		s.Dir = filepath.Join(home, ".phantom", "models")
+		seen := map[string]bool{filepath.Clean(s.Dir): true}
+		for _, dir := range []string{os.Getenv("OLLAMA_MODELS"), filepath.Join(home, ".ollama", "models")} {
+			if dir == "" || seen[filepath.Clean(dir)] {
 				continue
 			}
-			if fi, err := os.Stat(filepath.Join(ollama, "manifests")); err == nil && fi.IsDir() {
-				dir = ollama
-				break
-			}
+			seen[filepath.Clean(dir)] = true
+			s.external = append(s.external, &Store{Dir: dir})
 		}
 	}
-	return &Store{Dir: dir}, os.MkdirAll(filepath.Join(dir, "blobs"), 0o755)
+	return s, os.MkdirAll(filepath.Join(s.Dir, "blobs"), 0755)
 }
 
 // BlobPath is where a blob with this digest lives.
@@ -194,6 +193,11 @@ func (s *Store) Get(name string) (*Model, error) {
 	p := s.manifestPath(n)
 	b, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) {
+		for _, other := range s.external {
+			if model, err := other.Get(name); err == nil {
+				return model, nil
+			}
+		}
 		if s.Bundled != nil {
 			return s.Bundled.Get(name)
 		}
@@ -266,20 +270,32 @@ func (s *Store) List() ([]*Model, error) {
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Modified.After(out[j].Modified) })
-	if err == nil && s.Bundled != nil {
-		bundled, e := s.Bundled.List()
-		if e != nil {
-			return nil, e
+	if err != nil {
+		return nil, err
+	}
+	seen := map[Name]bool{}
+	for _, m := range out {
+		seen[m.Name] = true
+	}
+	merge := func(other *Store) error {
+		models, err := other.List()
+		if err != nil {
+			return err
 		}
-		seen := map[Name]bool{}
-		for _, m := range out {
-			seen[m.Name] = true
-		}
-		for _, m := range bundled {
+		for _, m := range models {
 			if !seen[m.Name] {
 				out = append(out, m)
+				seen[m.Name] = true
 			}
 		}
+		return nil
+	}
+	for _, other := range s.external {
+		// An unavailable external drive must not disable chat.
+		_ = merge(other)
+	}
+	if s.Bundled != nil {
+		err = merge(s.Bundled)
 	}
 	return out, err
 }
@@ -291,6 +307,9 @@ func (s *Store) Delete(name string) error {
 		return err
 	}
 	if m.source != s {
+		if !s.IsBundled(m) {
+			return fmt.Errorf("%s is managed by another library", m.Name.String())
+		}
 		return fmt.Errorf("%s is included with Phantom and cannot be removed", m.Name.String())
 	}
 	if err := os.Remove(s.manifestPath(m.Name)); err != nil {
