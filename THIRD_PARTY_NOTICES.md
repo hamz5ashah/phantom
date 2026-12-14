@@ -2,10 +2,9 @@
 
 ## llama.cpp
 
-Phantom runs models with `llama-server` from llama.cpp, which `phantom setup`
-downloads from the official releases at https://github.com/ggml-org/llama.cpp.
-It is not part of Phantom's source code. If you ship it with Phantom, include
-this notice:
+Windows and Linux packages include the CPU runtime from
+https://github.com/ggml-org/llama.cpp/releases/tag/b13171.
+The original license files are retained in the runtime directory.
 
     MIT License
 
@@ -30,6 +29,11 @@ this notice:
     SOFTWARE.
 
 ## Models
+
+Windows and Linux include Qwen3 0.6B by the Qwen team, distributed as
+Q4_K_M GGUF from https://ollama.com/library/qwen3:0.6b. The Apache 2.0
+license accompanies the model in starter/LICENSE-Qwen3.txt.
+Windows packages also include Microsoft Visual C++ runtime components.
 
 Models downloaded from the Ollama library or Hugging Face are made by their
 authors and come with their own licenses (for example Llama, Gemma, Qwen,

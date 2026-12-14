@@ -73,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 // --- model management ---
 
 type modelInfo struct {
+	Bundled    bool          `json:"bundled,omitempty"`
 	Name       string        `json:"name"`
 	Model      string        `json:"model"`
 	ModifiedAt time.Time     `json:"modified_at"`
@@ -87,7 +88,7 @@ func (s *Server) info(m *store.Model) modelInfo {
 		digest = strings.TrimPrefix(l.Digest, "sha256:")
 	}
 	n := m.Name.String()
-	return modelInfo{Name: n, Model: n, ModifiedAt: m.Modified, Size: m.Manifest.Size(), Digest: digest, Details: s.Store.Details(m)}
+	return modelInfo{Bundled: s.Store.IsBundled(m), Name: n, Model: n, ModifiedAt: m.Modified, Size: m.Manifest.Size(), Digest: digest, Details: s.Store.Details(m)}
 }
 
 func (s *Server) tags(w http.ResponseWriter, _ *http.Request) {

@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -37,7 +39,7 @@ Usage:
   phantom list                  List downloaded models
   phantom ps                    List loaded models
   phantom rm MODEL              Delete a model
-  phantom setup [--backend B]   Download llama.cpp (B: vulkan, cpu, cuda, metal)
+  phantom setup [--backend B]   Optional custom engine (vulkan, cpu, cuda, metal)
   phantom version               Show the version
 
 Models: any Ollama library name (qwen3, llama3.2:3b, gemma3:4b ...) or a
@@ -76,7 +78,7 @@ func main() {
 	var err error
 	switch cmd {
 	case "serve", "start":
-		err = serve()
+		err = serve(nil)
 	case "run":
 		err = run(args)
 	case "agent":
@@ -102,6 +104,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage)
 		os.Exit(2)
 	}
+	if localRunner != nil {
+		localRunner.StopAll()
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)
@@ -125,12 +130,20 @@ func newServer() (*server.Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	root := filepath.Dir(exe)
+	st.Bundled = &store.Store{Dir: filepath.Join(root, "starter")}
 	bin := runner.FindBinary(setup.RuntimeDir())
 	if bin == "" {
-		fmt.Fprintln(os.Stderr, "llama.cpp is not installed yet; downloading it (one time)...")
+		if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
+			return nil, errors.New("Phantom runtime missing. Reinstall the complete package or extract the entire archive")
+		}
 		bin, err = setup.Install(context.Background(), setup.RuntimeDir(), "", func(s string) { fmt.Fprintln(os.Stderr, s) })
 		if err != nil {
-			return nil, fmt.Errorf("could not install llama.cpp: %w (run `phantom setup` to retry)", err)
+			return nil, err
 		}
 	}
 	r := &runner.Runner{Binary: bin}
@@ -155,7 +168,7 @@ func newServer() (*server.Server, error) {
 	return srv, nil
 }
 
-func serve() error {
+func serve(ready chan<- *runner.Runner) error {
 	srv, err := newServer()
 	if err != nil {
 		return err
@@ -175,6 +188,9 @@ func serve() error {
 		defer cancel()
 		_ = hs.Shutdown(ctx)
 	}()
+	if ready != nil {
+		ready <- srv.Runner
+	}
 	err = hs.Serve(ln)
 	srv.Runner.StopAll()
 	if errors.Is(err, http.ErrServerClosed) {
@@ -189,19 +205,18 @@ func ensureServer() error {
 		return nil
 	}
 	errc := make(chan error, 1)
-	go func() { errc <- serve() }()
-	for i := 0; i < 600; i++ {
-		select {
-		case err := <-errc:
-			return err
-		case <-time.After(100 * time.Millisecond):
-		}
-		if reachable() {
-			return nil
-		}
+	ready := make(chan *runner.Runner)
+	go func() { errc <- serve(ready) }()
+	select {
+	case err := <-errc:
+		return err
+	case localRunner = <-ready:
+		return nil
 	}
-	return errors.New("the Phantom server did not start")
 }
+
+// Commands that own a temporary server must reap its model processes on exit.
+var localRunner *runner.Runner
 
 func reachable() bool {
 	c := http.Client{Timeout: 500 * time.Millisecond}
@@ -383,6 +398,12 @@ func doSetup(args []string) error {
 			backend = v
 		}
 	}
+	if backend == "" {
+		if bin := runner.FindBinary(setup.RuntimeDir()); bin != "" {
+			fmt.Println("Engine ready at", bin)
+			return nil
+		}
+	}
 	_, err := setup.Install(context.Background(), setup.RuntimeDir(), backend, func(s string) { fmt.Println(s) })
 	return err
 }
@@ -503,5 +524,3 @@ func logToFile() {
 	}
 	os.Stdout, os.Stderr = f, f
 }
-
-func sleep100() { time.Sleep(100 * time.Millisecond) }

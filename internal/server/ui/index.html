@@ -94,6 +94,25 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 .skill b{font-weight:600}.skill small{color:var(--muted)}
 @media (max-width:760px){aside{position:fixed;inset:0 auto 0 0;z-index:5;transform:translateX(-100%);transition:.2s}
  aside.open{transform:none}#menu{display:inline-block}}
+#model{max-width:48%;font-size:14px;font-weight:500}
+#mode{font-size:13px;padding:4px 6px}
+#send{flex-shrink:0}
+.row{flex-wrap:wrap}
+.bubble,.hint{overflow-wrap:anywhere}
+aside h1{font:650 21px var(--sans);letter-spacing:-.7px;padding:22px 16px}
+aside h1:before{content:"";display:inline-block;width:12px;height:16px;margin-right:9px;background:var(--accent);border-radius:9px 9px 2px 2px}
+#newchat{text-align:left;font-weight:500}
+#library progress{width:100%;accent-color:var(--accent)}
+#library input{min-width:0}
+#status{font-size:14px;overflow-wrap:anywhere}
+#modelList>div{padding:9px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#modelList small{display:block;color:var(--muted)}
+#thread .empty{text-align:left;margin:clamp(20px,12vh,130px) auto 0;max-width:580px}
+.empty h2{letter-spacing:-.7px}
+.chips{justify-content:start}
+.chip{border-radius:9px;text-align:left}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:600px){header{padding:10px;gap:6px}#model{min-width:0;flex:1}header .sp,#modeLabel{display:none}footer{padding:8px}.row{gap:5px}.empty h2{font-size:28px}}
 </style>
 </head>
 <body>
@@ -106,9 +125,10 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 <main>
   <header>
     <button class="btn small" id="menu">☰</button>
-    <select id="model" title="Model"></select>
+    <select id="model" aria-label="Local model"></select>
+    <button id="models" class="btn small">Models</button>
     <span class="sp"></span>
-    <button class="btn small" id="openSettings2">⚙︎ Settings</button>
+    <button class="btn small" id="openSettings2">Settings</button>
   </header>
   <div id="scroll"><div id="thread"></div></div>
   <footer>
@@ -116,10 +136,11 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
       <div class="files" id="files"></div>
       <textarea id="input" rows="1" placeholder="Message Phantom…"></textarea>
       <div class="row">
+        <select id="mode" aria-label="Conversation mode"><option value="chat">Chat</option><option value="agent">Agent</option></select>
         <button class="btn small" id="attach" title="Attach text files">＋ Attach</button>
         <input type="file" id="picker" multiple hidden>
-        <button class="btn small tog" id="tWeb" title="Let the agent search the web">🌐 Web search</button>
-        <button class="btn small tog" id="tSkills" title="Let the agent use skills">✨ Skills</button>
+        <button class="btn small tog" id="tWeb" title="Let the agent search the web">Web search</button>
+        <button class="btn small tog" id="tSkills" title="Let the agent use skills">Skills</button>
         <span class="sp"></span>
         <span id="modeLabel" class="hint" style="margin:0"></span>
         <button class="btn primary" id="send" title="Send">↑</button>
@@ -129,6 +150,17 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
   </footer>
 </main>
 
+<dialog id="library" aria-labelledby="libraryTitle">
+  <div class="dh"><b id="libraryTitle">Local models</b><button class="btn small" id="closeLibrary">Done</button></div>
+  <form class="db" id="pull">
+    <div id="modelList"></div>
+    <label>Add another model<input type="text" required id="modelName" placeholder="qwen3:4b" autocomplete="off">
+      <small>Optional. Enter an Ollama or hf.co model name. Downloads use internet and disk space.</small></label>
+    <progress hidden id="progress"></progress>
+    <div id="status" role="status"></div>
+    <button class="btn primary" id="install">Download model</button>
+  </form>
+</dialog>
 <dialog id="settings">
   <div class="dh"><b>Settings</b><button class="btn small" id="closeSettings">Done</button></div>
   <div class="db">
@@ -157,7 +189,7 @@ const P=new URLSearchParams(location.search);
 const store={get:(k,d)=>{try{const v=localStorage.getItem('phantom.'+k);return v==null?d:JSON.parse(v)}catch{return d}},
              set:(k,v)=>{try{localStorage.setItem('phantom.'+k,JSON.stringify(v))}catch{}}};
 let convs=store.get('convs',[]), cur=null, attachments=[], busy=false, ctrl=null;
-const cfg=Object.assign({workspace:'',instructions:'',web:true,skills:true,agents:true,disabledSkills:[],auto:false,shell:false,model:''},store.get('cfg',{}));
+const cfg=Object.assign({workspace:'',instructions:'',web:false,skills:true,agents:true,disabledSkills:[],auto:false,shell:false,model:''},store.get('cfg',{}));
 if(P.get('dir')) cfg.workspace=P.get('dir');
 
 // ---------- markdown (small, safe: everything is escaped first) ----------
@@ -175,10 +207,10 @@ function md(src){
 
 // ---------- state ----------
 function save(){store.set('convs',convs.slice(0,100));store.set('cfg',cfg)}
-function newConv(){cur={id:Date.now().toString(36),title:'New chat',history:[],view:[]};convs.unshift(cur);save();renderList();renderThread()}
+function newConv(){convs=convs.filter(c=>c.view.length);cur={id:Date.now().toString(36),title:'New chat',history:[],view:[]};convs.unshift(cur);save();renderList();renderThread()}
 function renderList(){
   const l=$('#list');l.innerHTML='';
-  convs.forEach(c=>{const d=document.createElement('div');d.className='conv'+(c===cur?' on':'');
+  convs.filter(c=>c.view.length).forEach(c=>{const d=document.createElement('div');d.className='conv'+(c===cur?' on':'');
     d.innerHTML=`<span>${esc(c.title)}</span><i title="Delete">✕</i>`;
     d.onclick=e=>{if(e.target.tagName==='I'){convs=convs.filter(x=>x!==c);if(cur===c)cur=convs[0]||null;if(!cur)newConv();save();renderList();renderThread();return}
       cur=c;renderList();renderThread();$('#side').classList.remove('open')};
@@ -187,9 +219,9 @@ function renderList(){
 function renderThread(){
   const t=$('#thread');t.innerHTML='';
   if(!cur.view.length){
-    t.innerHTML=`<div class="empty"><h2>What can I help with?</h2><p>Chat, work on files in your workspace, or search the web — all on your machine.</p>
-      <div class="chips"><button class="chip">Summarize the files in my workspace</button><button class="chip">Review my code for bugs</button><button class="chip">Search the web for today's top tech news</button></div></div>`;
-    t.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{$('#input').value=b.textContent;send()});return}
+    t.innerHTML=`<div class="empty"><h2>What can I help with?</h2><p>Chat locally, or switch to Agent to work with files and tools.</p>
+      <div class="chips"><button class="chip">Help me draft a short email</button><button class="chip">Make a study plan</button><button class="chip">Explain a piece of code</button></div></div>`;
+    t.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{$('#input').value=b.textContent+' ';grow();$('#input').focus()});return}
   cur.view.forEach(v=>{
     if(v.role==='user')addUser(v.text,v.files);
     else{const a=addAsst();(v.parts||[]).forEach(p=>replay(a,p))}
@@ -241,24 +273,32 @@ async function send(){
   if(busy){ctrl&&ctrl.abort();return}
   const input=$('#input');let text=input.value.trim();
   if(!text&&!attachments.length)return;
-  if(!$('#model').value){alert('No model yet. Run  phantom pull qwen3:4b  in a terminal, then reload.');return}
+  if(!$('#model').value){$('#models').click();return}
   let body=text;
   attachments.forEach(f=>{body+=`\n\n[Attached file: ${f.name}]\n\`\`\`\n${f.text}\n\`\`\``});
   const names=attachments.map(f=>f.name);attachments=[];renderFiles();input.value='';grow();
-  if(cur.title==='New chat'){cur.title=(text||names[0]).slice(0,40);renderList()}
-  cur.view.push({role:'user',text,files:names});
+  if(cur.title==='New chat'){cur.title=(text||names[0]).slice(0,40)}
+  cur.view.push({role:'user',text,files:names});renderList();
   cur.history.push({role:'user',content:body});
   if(cur.view.length===1)renderThread();else addUser(text,names);
   const a=addAsst(),parts=[];cur.view.push({role:'asst',parts});
   setBusy(true);bottom();
   ctrl=new AbortController();
   try{
-    const r=await fetch('/api/agent',{method:'POST',signal:ctrl.signal,body:JSON.stringify({
-      model:$('#model').value,messages:cur.history,workspace:cfg.workspace,auto:cfg.auto,shell:cfg.shell,web:cfg.web,no_skills:!cfg.skills,disabled_skills:cfg.disabledSkills,no_agents:!cfg.agents,instructions:cfg.instructions})});
-    if(!r.ok){let m=r.statusText;try{m=(await r.json()).error||m}catch{}throw new Error(m)}
-    const rd=r.body.getReader(),dec=new TextDecoder();let buf='';
-    for(;;){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
-      let i;while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(line.trim())handle(a,parts,JSON.parse(line))}}
+    const agent=$('#mode').value==='agent';
+    const request={model:$('#model').value,messages:cur.history};
+    if(agent)Object.assign(request,{workspace:cfg.workspace,auto:cfg.auto,shell:cfg.shell,web:cfg.web,no_skills:!cfg.skills,disabled_skills:cfg.disabledSkills,no_agents:!cfg.agents,instructions:cfg.instructions});
+    else{
+      request.think=false;
+      request.messages=cur.history.filter(m=>['user','assistant'].includes(m.role)&&m.content).map(({role,content})=>({role,content}));
+      if(cfg.instructions)request.messages.unshift({role:'system',content:cfg.instructions});
+    }
+    let answer='';
+    await stream(agent?'/api/agent':'/api/chat',request,ctrl.signal,ev=>{
+      if(agent)return handle(a,parts,ev);
+      if(ev.message?.content){answer+=ev.message.content;handle(a,parts,{type:'text',text:ev.message.content})}
+      if(ev.done)cur.history.push({role:'assistant',content:answer});
+    });
   }catch(e){if(e.name!=='AbortError')errLine(a,e.message)}
   setBusy(false);save();
 }
@@ -274,16 +314,89 @@ function handle(a,parts,ev){
     if(ev.type==='error')errLine(a,ev.text)}
   bottom()}
 function errLine(a,m){const d=document.createElement('div');d.className='err-line';d.textContent=m;a.el.appendChild(d)}
-function setBusy(b){busy=b;$('#send').textContent=b?'■':'↑';$('#send').title=b?'Stop':'Send'}
+function setBusy(b){busy=b;
+  $('#side').inert=b;
+  if(b)$('#side').classList.remove('open');
+  for(const id of ['model','mode','models','newchat','menu'])$('#'+id).disabled=b;
+  $('#input').disabled=b;
+  if(!b)$('#input').focus();
+  $('#send').textContent=b?'■':'↑';$('#send').title=b?'Stop':'Send'}
 
 // ---------- ui plumbing ----------
 function grow(){const i=$('#input');i.style.height='auto';i.style.height=Math.min(i.scrollHeight,220)+'px'}
 function renderFiles(){const f=$('#files');f.innerHTML='';attachments.forEach((a,i)=>{const s=document.createElement('span');s.className='file';s.innerHTML=`${esc(a.name)}<b>✕</b>`;s.querySelector('b').onclick=()=>{attachments.splice(i,1);renderFiles()};f.appendChild(s)})}
-function modeLabel(){$('#modeLabel').textContent=(cfg.auto?'Auto-approve · ':'Asks before editing · ')+(cfg.workspace?cfg.workspace.split(/[\\/]/).pop():'default workspace')}
+function modeLabel(){
+  const agent=$('#mode').value==='agent';
+  $('#tWeb').hidden=$('#tSkills').hidden=!agent;
+  $('#modeLabel').textContent=agent?(cfg.auto?'Auto-approve · ':'Ask before editing · ')+(cfg.workspace?cfg.workspace.split(/[\\/]/).pop():'default workspace'):'Local chat';
+}
+$('#mode').value=P.get('dir')?'agent':'chat';
+$('#mode').onchange=modeLabel;
+
+async function stream(url,body,signal,receive){
+  const r=await fetch(url,{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||r.statusText);
+  const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf='';
+  for(;;){
+    const {done,value}=await reader.read();
+    buf+=value||'';
+    const lines=buf.split('\n');
+    buf=done?'':lines.pop();
+    for(const line of lines){
+      if(!line.trim())continue;
+      const ev=JSON.parse(line);
+      if(ev.error)throw new Error(ev.error);
+      receive(ev);
+    }
+    if(done)return;
+  }
+}
 async function loadModels(){
-  try{const r=await (await fetch('/api/tags')).json(),sel=$('#model');
-    sel.innerHTML=(r.models||[]).map(m=>`<option>${esc(m.name)}</option>`).join('')||'<option value="">no models</option>';
-    if(cfg.model&&[...sel.options].some(o=>o.value===cfg.model))sel.value=cfg.model}catch{}}
+  const sel=$('#model'),list=$('#modelList');
+  try{
+    const r=await fetch('/api/tags');
+    if(!r.ok)throw new Error('Could not read local models.');
+    const {models}=await r.json();
+    sel.replaceChildren();list.replaceChildren();
+    for(const m of models){
+      sel.add(new Option(m.name,m.name));
+      const row=document.createElement('div'),detail=document.createElement('small');
+      row.textContent=m.name;
+      detail.textContent=[m.bundled?'Included with Phantom':'Installed',Math.round(m.size/1e6)+' MB',m.details?.quantization_level].filter(Boolean).join(' · ');
+      row.append(detail);list.append(row);
+    }
+    if(!models.length){sel.add(new Option('Add a model',''));list.textContent='No local models found.'}
+    if([...sel.options].some(o=>o.value===cfg.model))sel.value=cfg.model;
+  }catch(e){list.textContent=e.message;sel.replaceChildren(new Option('Unavailable',''))}
+}
+$('#models').onclick=()=>{$('#library').showModal();loadModels()};
+$('#closeLibrary').onclick=()=>$('#library').close();
+let download;
+$('#pull').onsubmit=async e=>{
+  e.preventDefault();
+  if(download){download.abort();return}
+  const field=$('#modelName'),model=field.value.trim(),status=$('#status'),bar=$('#progress');
+  if(!model)return;
+  if([...$('#model').options].some(o=>o.value===model)){
+    $('#model').value=cfg.model=model;save();status.textContent='Already installed. Selected '+model;return;
+  }
+  download=new AbortController();
+  field.disabled=true;bar.hidden=false;bar.removeAttribute('value');
+  $('#install').textContent='Cancel download';status.textContent='Connecting…';
+  try{
+    let complete=false;
+    await stream('/api/pull',{model},download.signal,p=>{
+      complete=p.status==='success';
+      status.textContent=p.status;
+      if(p.total){bar.max=p.total;bar.value=p.completed||0;status.textContent+=' · '+Math.floor(100*bar.position)+'%'}
+    });
+    if(!complete)throw new Error('Download interrupted. Retry to resume.');
+    cfg.model=model.includes(':')?model:model+':latest';save();await loadModels();
+    status.textContent='Installed '+model;field.value='';
+  }catch(err){status.textContent=err.name==='AbortError'?'Download cancelled.':err.message}
+  finally{field.disabled=false;bar.hidden=true;download=null;$('#install').textContent='Download model'}
+};
 async function loadSkills(){
   try{const r=await (await fetch('/api/skills?workspace='+encodeURIComponent(cfg.workspace))).json();
     $('#skillDir').textContent='Add your own as folders with a SKILL.md in '+r.dir;

@@ -56,3 +56,38 @@ func TestParseNameRejectsURLChars(t *testing.T) {
 		}
 	}
 }
+
+func TestBundledFallback(t *testing.T) {
+	bundle := &Store{Dir: t.TempDir()}
+	user := &Store{Dir: t.TempDir(), Bundled: bundle}
+	name := mustParse(t, "qwen3:0.6b")
+	weights := Layer{MediaType: MediaModel, Digest: "sha256:7f4030143c1c477224c5434f8272c662a8b042079a0a584f0a27a1684fe2e1fa"}
+	m := &Manifest{SchemaVersion: 2, Layers: []Layer{weights}}
+	if err := bundle.SaveManifest(name, m); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want *Store) {
+		t.Helper()
+		models, err := user.List()
+		if err != nil || len(models) != 1 {
+			t.Fatalf("list: %v, %v", models, err)
+		}
+		path, err := user.WeightsPath(models[0])
+		expected, _ := want.BlobPath(weights.Digest)
+		if err != nil || path != expected || user.IsBundled(models[0]) != (want == bundle) {
+			t.Fatalf("wrong source %q: %v", path, err)
+		}
+	}
+	check(bundle)
+	if user.Delete(name.String()) == nil {
+		t.Fatal("deleted starter")
+	}
+	if err := user.SaveManifest(name, m); err != nil {
+		t.Fatal(err)
+	}
+	check(user)
+	if err := user.Delete(name.String()); err != nil {
+		t.Fatal(err)
+	}
+	check(bundle)
+}

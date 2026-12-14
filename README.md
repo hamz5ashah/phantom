@@ -7,23 +7,31 @@ GPU, and serves an **Ollama-compatible API**, so apps built for Ollama
 
 ## Install
 
-Download from the [Releases](../../releases) page:
+Windows and Linux packages include the llama.cpp CPU engine and Qwen3 0.6B
+(Q4_K_M, about 523 MB for the model). Once installed, the first chat works
+offline. Use **Models** for optional larger models. Web search needs internet
+and is off by default for new profiles.
 
-- **Windows:** `Phantom-Setup-<version>.exe`. It adds a Start menu entry (and optionally a desktop shortcut and the
-  `phantom` command), and offers to download the AI engine (llama.cpp) once. Windows may show a SmartScreen
-  warning because the installer is not code-signed yet; choose "More info" then "Run anyway".
-- **Linux:** `phantom_<version>_amd64.deb` (or `arm64`), then `sudo apt install ./phantom_*.deb`. Phantom appears
-  in the application menu.
-- **Anything else:** the plain `phantom-<os>-<arch>` file, run from a terminal.
+Choose a package from [Releases](../../releases) that mentions the bundled engine.
+
+- **Windows 10/11 x64** — run `Phantom-Setup-<version>.exe` and launch Phantom
+  from Start. The installer is unsigned. Windows x64 and ARM64 portable ZIPs
+  also include `phantom-desktop.exe`. Extract the whole folder before launching.
+- **Linux** — on Ubuntu 22.04+ or Debian 12+, install the matching amd64 or
+  arm64 package with `sudo apt install ./phantom_<version>_<arch>.deb` and
+  launch Phantom from the applications menu. For the portable tarball,
+  extract the entire folder and run `./phantom ui` inside it.
+- **macOS** — the standalone CLI still uses online setup.
+
+The desktop view uses your installed browser. **Chat** uses the local model.
+Switch to **Agent** for workspace tools. Small models can struggle with
+multi-step tasks. Review proposed edits before approving them.
 
 ## Quick start
 
 ```bash
 phantom run qwen3:0.6b
 ```
-
-The first time, Phantom downloads llama.cpp for your PC and then the model.
-After that everything runs offline.
 
 ```bash
 phantom serve                         # start the API on http://127.0.0.1:11435
@@ -32,7 +40,7 @@ phantom pull hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M   # any Hugging F
 phantom list                          # downloaded models
 phantom ps                            # loaded models
 phantom rm gemma3:4b
-phantom setup --backend cpu           # reinstall llama.cpp (vulkan | cpu | cuda | metal)
+phantom setup                         # show the installed engine path
 ```
 
 > **Model support:** any GGUF model llama.cpp supports works, and most Ollama
@@ -95,16 +103,24 @@ To point an Ollama app at Phantom, set its Ollama address to
   (`registry.ollama.ai`, `hf.co`), resumable, with sha256 checks.
 - `internal/store`: keeps models on disk (`blobs/` + `manifests/`).
 - `internal/runner`: starts one `llama-server` per loaded model with the GGUF's
-  own chat template, offloads to the GPU, and unloads idle models.
+  own chat template, supports GPU offload with a custom engine, and unloads idle models.
 - `internal/server`: the HTTP API; translates Ollama requests to llama.cpp.
 - `internal/setup`: downloads the right official llama.cpp build for your PC.
 
 ## Building
 
 ```bash
-go build -o phantom .
 go test ./...
+# Linux x64 example. Packaging requires Python 3.12+, curl and network access.
+python3 packaging/bundle.py linux-amd64
+go build -o dist/linux-amd64/phantom .
+dist/linux-amd64/phantom ui
 ```
+
+For optional GPU builds, set `PHANTOM_LLAMA_SERVER` to the custom executable
+or set `PHANTOM_RUNTIME` before using `phantom setup --backend vulkan` and
+keep it set when starting Phantom. A plain Go build contains only the client
+and server. Keep the runtime and starter directories next to the executable.
 
 Releases for Windows, Linux and macOS are built by GitHub Actions when a `v*`
 tag is pushed, or from Actions → Build → Run workflow.
