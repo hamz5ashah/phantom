@@ -117,30 +117,33 @@ func (n Name) String() string {
 }
 
 // Store is a models directory.
-type Store struct{ Dir string }
+type Store struct {
+	Dir string
+	// Bundled is a read-only fallback. All writes go to Dir.
+	Bundled  *Store
+	external []*Store
+}
 
-// Default opens the models directory: PHANTOM_MODELS, else an existing Ollama
-// models folder (same layout, so models downloaded with Ollama are reused),
-// else ~/.phantom/models.
+// Default always keeps Phantom downloads in the same directory. Installing
+// Ollama later must not hide them or redirect writes into a shared library.
 func Default() (*Store, error) {
-	dir := os.Getenv("PHANTOM_MODELS")
-	if dir == "" {
+	s := &Store{Dir: os.Getenv("PHANTOM_MODELS")}
+	if s.Dir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return nil, err
 		}
-		dir = filepath.Join(home, ".phantom", "models")
-		for _, ollama := range []string{os.Getenv("OLLAMA_MODELS"), filepath.Join(home, ".ollama", "models")} {
-			if ollama == "" {
+		s.Dir = filepath.Join(home, ".phantom", "models")
+		seen := map[string]bool{filepath.Clean(s.Dir): true}
+		for _, dir := range []string{os.Getenv("OLLAMA_MODELS"), filepath.Join(home, ".ollama", "models")} {
+			if dir == "" || seen[filepath.Clean(dir)] {
 				continue
 			}
-			if fi, err := os.Stat(filepath.Join(ollama, "manifests")); err == nil && fi.IsDir() {
-				dir = ollama
-				break
-			}
+			seen[filepath.Clean(dir)] = true
+			s.external = append(s.external, &Store{Dir: dir})
 		}
 	}
-	return &Store{Dir: dir}, os.MkdirAll(filepath.Join(dir, "blobs"), 0o755)
+	return s, os.MkdirAll(filepath.Join(s.Dir, "blobs"), 0755)
 }
 
 // BlobPath is where a blob with this digest lives.
@@ -175,6 +178,7 @@ func (s *Store) SaveManifest(n Name, m *Manifest) error {
 
 // Model is an installed model.
 type Model struct {
+	source   *Store
 	Name     Name
 	Manifest *Manifest
 	Modified time.Time
@@ -189,6 +193,14 @@ func (s *Store) Get(name string) (*Model, error) {
 	p := s.manifestPath(n)
 	b, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) {
+		for _, other := range s.external {
+			if model, err := other.Get(name); err == nil {
+				return model, nil
+			}
+		}
+		if s.Bundled != nil {
+			return s.Bundled.Get(name)
+		}
 		return nil, fmt.Errorf("model %q not found, try pulling it first", n.String())
 	} else if err != nil {
 		return nil, err
@@ -202,11 +214,16 @@ func (s *Store) Get(name string) (*Model, error) {
 	if fi != nil {
 		mod = fi.ModTime()
 	}
-	return &Model{Name: n, Manifest: &m, Modified: mod}, nil
+	return &Model{source: s, Name: n, Manifest: &m, Modified: mod}, nil
 }
+
+func (s *Store) IsBundled(m *Model) bool { return s.Bundled != nil && m.source == s.Bundled }
 
 // WeightsPath is the GGUF file of an installed model.
 func (s *Store) WeightsPath(m *Model) (string, error) {
+	if m.source != nil && m.source != s {
+		return m.source.WeightsPath(m)
+	}
 	l, ok := m.Manifest.Layer(MediaModel)
 	if !ok {
 		return "", fmt.Errorf("model %q has no weights layer", m.Name.String())
@@ -216,6 +233,9 @@ func (s *Store) WeightsPath(m *Model) (string, error) {
 
 // ProjectorPath is the vision projector (mmproj) file, if the model has one.
 func (s *Store) ProjectorPath(m *Model) (string, bool) {
+	if m.source != nil && m.source != s {
+		return m.source.ProjectorPath(m)
+	}
 	l, ok := m.Manifest.Layer(MediaProjector)
 	if !ok {
 		return "", false
@@ -250,6 +270,33 @@ func (s *Store) List() ([]*Model, error) {
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Modified.After(out[j].Modified) })
+	if err != nil {
+		return nil, err
+	}
+	seen := map[Name]bool{}
+	for _, m := range out {
+		seen[m.Name] = true
+	}
+	merge := func(other *Store) error {
+		models, err := other.List()
+		if err != nil {
+			return err
+		}
+		for _, m := range models {
+			if !seen[m.Name] {
+				out = append(out, m)
+				seen[m.Name] = true
+			}
+		}
+		return nil
+	}
+	for _, other := range s.external {
+		// An unavailable external drive must not disable chat.
+		_ = merge(other)
+	}
+	if s.Bundled != nil {
+		err = merge(s.Bundled)
+	}
 	return out, err
 }
 
@@ -258,6 +305,12 @@ func (s *Store) Delete(name string) error {
 	m, err := s.Get(name)
 	if err != nil {
 		return err
+	}
+	if m.source != s {
+		if !s.IsBundled(m) {
+			return fmt.Errorf("%s is managed by another library", m.Name.String())
+		}
+		return fmt.Errorf("%s is included with Phantom and cannot be removed", m.Name.String())
 	}
 	if err := os.Remove(s.manifestPath(m.Name)); err != nil {
 		return err
@@ -269,6 +322,9 @@ func (s *Store) Delete(name string) error {
 		return nil
 	}
 	for _, o := range others {
+		if o.source != s {
+			continue
+		}
 		inUse[o.Manifest.Config.Digest] = true
 		for _, l := range o.Manifest.Layers {
 			inUse[l.Digest] = true
@@ -296,6 +352,9 @@ type Details struct {
 
 // Details reads the model's config blob; missing fields stay empty.
 func (s *Store) Details(m *Model) Details {
+	if m.source != nil && m.source != s {
+		return m.source.Details(m)
+	}
 	d := Details{Format: "gguf"}
 	p, err := s.BlobPath(m.Manifest.Config.Digest)
 	if err != nil {

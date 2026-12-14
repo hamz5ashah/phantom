@@ -53,6 +53,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/ps", s.ps)
 	mux.HandleFunc("POST /api/show", s.show)
 	mux.HandleFunc("POST /api/pull", s.pull)
+	mux.HandleFunc("POST /api/import", s.importGGUF)
 	mux.HandleFunc("DELETE /api/delete", s.del)
 	mux.HandleFunc("POST /api/chat", s.chat)
 	mux.HandleFunc("POST /api/generate", s.generate)
@@ -62,6 +63,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/chat/completions", s.openAIProxy)
 	mux.HandleFunc("POST /v1/completions", s.openAIProxy)
 	mux.HandleFunc("POST /v1/embeddings", s.openAIProxy)
+	mux.Handle("GET /ui/", http.FileServerFS(desktop))
 	mux.HandleFunc("GET /ui", s.ui)
 	mux.HandleFunc("GET /ui/{$}", s.ui)
 	mux.HandleFunc("GET /api/skills", s.skills)
@@ -73,6 +75,7 @@ func (s *Server) Handler() http.Handler {
 // --- model management ---
 
 type modelInfo struct {
+	Bundled    bool          `json:"bundled,omitempty"`
 	Name       string        `json:"name"`
 	Model      string        `json:"model"`
 	ModifiedAt time.Time     `json:"modified_at"`
@@ -87,7 +90,7 @@ func (s *Server) info(m *store.Model) modelInfo {
 		digest = strings.TrimPrefix(l.Digest, "sha256:")
 	}
 	n := m.Name.String()
-	return modelInfo{Name: n, Model: n, ModifiedAt: m.Modified, Size: m.Manifest.Size(), Digest: digest, Details: s.Store.Details(m)}
+	return modelInfo{Bundled: s.Store.IsBundled(m), Name: n, Model: n, ModifiedAt: m.Modified, Size: m.Manifest.Size(), Digest: digest, Details: s.Store.Details(m)}
 }
 
 func (s *Server) tags(w http.ResponseWriter, _ *http.Request) {

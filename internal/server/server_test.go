@@ -120,7 +120,7 @@ func TestPullChatGenerateAndManage(t *testing.T) {
 	resp := postJSON(t, hs.URL+"/api/pull", map[string]any{"model": "qwen3:0.6b"})
 	got := lines(t, resp.Body)
 	resp.Body.Close()
-	if last := got[len(got)-1]; last["status"] != "success" {
+	if last := got[len(got)-1]; last["status"] != "success" || last["model"] != "qwen3:0.6b" {
 		t.Fatalf("pull did not succeed: %v", got)
 	}
 

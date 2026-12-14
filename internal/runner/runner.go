@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -205,7 +206,7 @@ func (l *Loaded) dead() bool {
 
 func (r *Runner) start(ctx context.Context, m Model) (*Loaded, error) {
 	if r.Binary == "" {
-		return nil, errors.New("llama-server was not found; run `phantom setup` first")
+		return nil, errors.New("Phantom runtime is missing. Repair the installation")
 	}
 	port, err := freePort()
 	if err != nil {
@@ -285,8 +286,8 @@ func freePort() (int, error) {
 	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
-// FindBinary locates llama-server: PHANTOM_LLAMA_SERVER, beside the phantom
-// executable, the runtime folder `phantom setup` installs to, then PATH.
+// FindBinary prefers explicit overrides, then the packaged engine, legacy
+// installations in the user profile, and finally PATH.
 func FindBinary(runtimeDir string) string {
 	name := "llama-server"
 	if isWindows {
@@ -297,10 +298,12 @@ func FindBinary(runtimeDir string) string {
 	}
 	candidates := []string{}
 	if exe, err := os.Executable(); err == nil {
-		candidates = append(candidates, joinDir(exe, name))
+		candidates = append(candidates, joinDir(exe, filepath.Join("runtime", name)), joinDir(exe, name))
 	}
-	if runtimeDir != "" {
-		candidates = append(candidates, runtimeDir+string(os.PathSeparator)+name)
+	if runtimeDir != "" && os.Getenv("PHANTOM_RUNTIME") != "" {
+		candidates = append([]string{filepath.Join(runtimeDir, name)}, candidates...)
+	} else if runtimeDir != "" {
+		candidates = append(candidates, filepath.Join(runtimeDir,name))
 	}
 	for _, c := range candidates {
 		if fi, err := os.Stat(c); err == nil && !fi.IsDir() {

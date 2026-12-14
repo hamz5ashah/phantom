@@ -214,28 +214,19 @@ func uiCmd(args []string) error {
 		}
 	}
 	url := baseURL() + "/ui"
-	if !reachable() {
-		errc := make(chan error, 1)
-		go func() { errc <- serve() }()
-		// The first start may download llama.cpp, so allow a few minutes.
-		for i := 0; i < 3000 && !reachable(); i++ {
-			select {
-			case err := <-errc:
-				return err
-			default:
-			}
-			sleep100()
-		}
-		fmt.Fprintln(os.Stderr, "Phantom UI at", url, "(Ctrl+C to stop)")
-		defer func() { signalWait() }()
+	if err := ensureServer(); err != nil {
+		return err
 	}
-	return openUI(url, appMode)
-}
-
-func signalWait() {
-	c := make(chan os.Signal, 1)
-	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
-	<-c
+	if err := openUI(url, appMode); err != nil {
+		return err
+	}
+	if localRunner != nil {
+		fmt.Fprintln(os.Stderr, "Phantom UI at", url, "(Ctrl+C to stop)")
+		c := make(chan os.Signal, 1)
+		signal.Notify(c, os.Interrupt, syscall.SIGTERM)
+		<-c
+	}
+	return nil
 }
 
 // openUI opens url. In app mode it prefers a Chromium-based browser's

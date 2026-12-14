@@ -1,6 +1,6 @@
 ; Phantom Windows installer (Inno Setup 6).
 ; Build:  ISCC.exe /DAppVersion=0.2.0 packaging\windows\phantom.iss
-; Expects dist\phantom-windows-amd64.exe and dist\phantom-desktop-windows-amd64.exe.
+; Expects the staged dist\windows-amd64 folder.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -33,7 +33,7 @@ UninstallDisplayIcon={app}\phantom.ico
 UninstallDisplayName={#AppName}
 OutputDir=..\..\dist
 OutputBaseFilename=Phantom-Setup-{#AppVersion}
-Compression=lzma2
+Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
@@ -52,8 +52,10 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 Name: "addtopath"; Description: "Add Phantom to PATH, so the ""phantom"" command works in a terminal"; GroupDescription: "Command line:"
 
 [Files]
-Source: "..\..\dist\phantom-windows-amd64.exe"; DestDir: "{app}"; DestName: "phantom.exe"; Flags: ignoreversion
-Source: "..\..\dist\phantom-desktop-windows-amd64.exe"; DestDir: "{app}"; DestName: "phantom-desktop.exe"; Flags: ignoreversion
+Source: "..\..\dist\windows-amd64\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs
+Source: "..\..\dist\windows-amd64\starter\*"; DestDir: "{app}\starter"; Flags: ignoreversion recursesubdirs nocompression
+Source: "..\..\dist\windows-amd64\phantom.exe"; DestDir: "{app}"; DestName: "phantom.exe"; Flags: ignoreversion
+Source: "..\..\dist\windows-amd64\phantom-desktop.exe"; DestDir: "{app}"; DestName: "phantom-desktop.exe"; Flags: ignoreversion
 Source: "..\assets\phantom.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -71,9 +73,6 @@ Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environmen
   Tasks: addtopath; Check: IsAdminInstallMode and NeedsAddPath('HKLM', 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment')
 
 [Run]
-; The AI engine (llama.cpp) is downloaded once, about 50 MB. Runs as the installing user so it lands in their profile.
-Filename: "{app}\phantom.exe"; Parameters: "setup"; Description: "Download the AI engine (llama.cpp) now - needed once, about 50 MB"; \
-  Flags: postinstall runasoriginaluser skipifsilent
 Filename: "{app}\phantom-desktop.exe"; Description: "Launch {#AppName}"; Flags: postinstall nowait runasoriginaluser skipifsilent
 
 [UninstallRun]
@@ -105,7 +104,7 @@ var
 begin
   if not RegQueryStringValue(RootKey(Root), SubKey, 'Path', Paths) then Exit;
   App := ExpandConstant('{app}');
-  P := Pos(';' + Uppercase(App), Uppercase(Paths));
+  P := Pos(';' + Uppercase(App) + ';', Uppercase(Paths) + ';');
   if P = 0 then Exit;
   Delete(Paths, P, Length(App) + 1);
   RegWriteExpandStringValue(RootKey(Root), SubKey, 'Path', Paths);

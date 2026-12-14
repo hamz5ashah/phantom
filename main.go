@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -22,7 +23,6 @@ import (
 	"github.com/hamz5ashah/phantom/internal/registry"
 	"github.com/hamz5ashah/phantom/internal/runner"
 	"github.com/hamz5ashah/phantom/internal/server"
-	"github.com/hamz5ashah/phantom/internal/setup"
 	"github.com/hamz5ashah/phantom/internal/store"
 )
 
@@ -37,7 +37,7 @@ Usage:
   phantom list                  List downloaded models
   phantom ps                    List loaded models
   phantom rm MODEL              Delete a model
-  phantom setup [--backend B]   Download llama.cpp (B: vulkan, cpu, cuda, metal)
+  phantom setup                 Check the local inference engine
   phantom version               Show the version
 
 Models: any Ollama library name (qwen3, llama3.2:3b, gemma3:4b ...) or a
@@ -76,7 +76,7 @@ func main() {
 	var err error
 	switch cmd {
 	case "serve", "start":
-		err = serve()
+		err = serve(nil)
 	case "run":
 		err = run(args)
 	case "agent":
@@ -102,6 +102,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage)
 		os.Exit(2)
 	}
+	if localRunner != nil {
+		localRunner.StopAll()
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		os.Exit(1)
@@ -125,13 +128,15 @@ func newServer() (*server.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	bin := runner.FindBinary(setup.RuntimeDir())
-	if bin == "" {
-		fmt.Fprintln(os.Stderr, "llama.cpp is not installed yet; downloading it (one time)...")
-		bin, err = setup.Install(context.Background(), setup.RuntimeDir(), "", func(s string) { fmt.Fprintln(os.Stderr, s) })
-		if err != nil {
-			return nil, fmt.Errorf("could not install llama.cpp: %w (run `phantom setup` to retry)", err)
-		}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	root := filepath.Dir(exe)
+	st.Bundled = &store.Store{Dir: filepath.Join(root, "starter")}
+	bin, err := enginePath("")
+	if err != nil {
+		return nil, err
 	}
 	r := &runner.Runner{Binary: bin}
 	if v := os.Getenv("PHANTOM_KEEP_ALIVE"); v != "" {
@@ -155,7 +160,7 @@ func newServer() (*server.Server, error) {
 	return srv, nil
 }
 
-func serve() error {
+func serve(ready chan<- *runner.Runner) error {
 	srv, err := newServer()
 	if err != nil {
 		return err
@@ -175,6 +180,9 @@ func serve() error {
 		defer cancel()
 		_ = hs.Shutdown(ctx)
 	}()
+	if ready != nil {
+		ready <- srv.Runner
+	}
 	err = hs.Serve(ln)
 	srv.Runner.StopAll()
 	if errors.Is(err, http.ErrServerClosed) {
@@ -189,19 +197,18 @@ func ensureServer() error {
 		return nil
 	}
 	errc := make(chan error, 1)
-	go func() { errc <- serve() }()
-	for i := 0; i < 600; i++ {
-		select {
-		case err := <-errc:
-			return err
-		case <-time.After(100 * time.Millisecond):
-		}
-		if reachable() {
-			return nil
-		}
+	ready := make(chan *runner.Runner)
+	go func() { errc <- serve(ready) }()
+	select {
+	case err := <-errc:
+		return err
+	case localRunner = <-ready:
+		return nil
 	}
-	return errors.New("the Phantom server did not start")
 }
+
+// Commands that own a temporary server must reap its model processes on exit.
+var localRunner *runner.Runner
 
 func reachable() bool {
 	c := http.Client{Timeout: 500 * time.Millisecond}
@@ -374,17 +381,22 @@ func rm(args []string) error {
 }
 
 func doSetup(args []string) error {
-	backend := ""
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--backend" && i+1 < len(args) {
-			backend = args[i+1]
-			i++
-		} else if v, ok := strings.CutPrefix(args[i], "--backend="); ok {
-			backend = v
-		}
+	var backend string
+	switch {
+	case len(args) == 0:
+	case len(args) == 2 && args[0] == "--backend":
+		backend = args[1]
+	case len(args) == 1 && strings.HasPrefix(args[0], "--backend="):
+		backend = strings.TrimPrefix(args[0], "--backend=")
+	default:
+		return errors.New("usage: phantom setup")
 	}
-	_, err := setup.Install(context.Background(), setup.RuntimeDir(), backend, func(s string) { fmt.Println(s) })
-	return err
+	bin, err := enginePath(backend)
+	if err != nil {
+		return err
+	}
+	fmt.Println("Local engine:", bin)
+	return nil
 }
 
 func run(args []string) error {
@@ -503,5 +515,3 @@ func logToFile() {
 	}
 	os.Stdout, os.Stderr = f, f
 }
-
-func sleep100() { time.Sleep(100 * time.Millisecond) }
