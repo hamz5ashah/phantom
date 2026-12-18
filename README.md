@@ -29,6 +29,17 @@ The desktop view uses your installed browser. **Chat** uses the local model.
 Switch to **Agent** for workspace tools. Small models can struggle with
 multi-step tasks. Review proposed edits before approving them.
 
+## Model loading
+
+On Windows and Linux, Phantom lets the engine fit layers to available GPU
+memory. If startup fails, it can retry the same model once on CPU without
+initializing Vulkan. Known file and architecture errors skip the retry.
+Use **Settings → Use CPU only** to skip GPU startup for Chat and Agent.
+The setting takes effect on your next message. You can turn it off to try
+acceleration again. **Monitor** shows **CPU only** for forced CPU runs and
+automatic retries. When upgrading a portable copy, extract it into a fresh
+folder so older GPU libraries do not remain in the runtime directory.
+
 ## Performance monitor
 
 Use **Monitor** in the top right to show or hide the compact panel. It remembers

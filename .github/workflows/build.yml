@@ -100,9 +100,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Check native CPU, memory and GPU sampling
+      - name: Check native sampling and model startup
+        shell: bash
         if: matrix.arch == 'amd64'
-        run: go test -count=1 -v ./internal/monitor
+        run: |
+          go test -count=1 -v ./internal/monitor ./internal/runner
+          go test -count=1 -v ./internal/server -run '^(TestModelStartup|TestAgentEndpoint)$'
       - name: Stage verified engine and starter model
         shell: bash
         run: |
@@ -160,6 +163,13 @@ jobs:
           "$app" list | grep qwen3
           reply=$("$app" run qwen3:0.6b "Say hello /no_think")
           test -n "$reply"
+          "$app" serve > package.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:11435/api/version && break; sleep 1; done
+          curl -s --fail-with-body http://127.0.0.1:11435/api/chat \
+            -d '{"model":"qwen3:0.6b","messages":[{"role":"user","content":"Hello"}],"stream":false,"monitor":true,"options":{"cpu_only":true,"num_predict":16},"keep_alive":0,"think":false}' \
+            | python -c "import sys,json; r=json.load(sys.stdin); assert r['done'] and r['cpu_only'] and r['message']['content'].strip(), r; print('CPU-only chat passed')"
       - uses: actions/upload-artifact@v4
         with:
           name: phantom-${{ env.TARGET }}

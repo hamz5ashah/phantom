@@ -30,6 +30,7 @@ func (s *Server) ui(w http.ResponseWriter, _ *http.Request) {
 }
 
 type agentRequest struct {
+	Options      api.Options   `json:"options,omitempty"`
 	Monitor      bool          `json:"monitor,omitempty"`
 	Model        string        `json:"model"`
 	Messages     []api.Message `json:"messages"`
@@ -79,11 +80,13 @@ func (s *Server) agentRun(w http.ResponseWriter, r *http.Request) {
 		NoSkills: req.NoSkills, DisabledSkills: req.DisabledSkills, NoSubagents: req.NoAgents,
 		Chat: func(ctx context.Context, turn *api.ChatRequest, delta func(string, string)) (*api.Message, error) {
 			turn.Monitor = req.Monitor
+			turn.Options.CPUOnly = req.Options.CPUOnly
 			return s.agentChat(ctx, turn, delta, func(line api.ChatResponse) {
 				if !req.Monitor || line.EvalCount == 0 && line.PromptEvalCount == 0 {
 					return
 				}
 				current := total
+				current.CPUOnly = line.CPUOnly
 				current.Steps++
 				current.Input += line.PromptEvalCount
 				current.Output += line.EvalCount
@@ -150,6 +153,7 @@ func (s *Server) skills(w http.ResponseWriter, r *http.Request) {
 }
 
 type tokenUsage struct {
+	CPUOnly  bool   `json:"cpu_only,omitempty"`
 	Steps    int    `json:"steps"`
 	Type     string `json:"type"`
 	Input    int    `json:"prompt_eval_count"`

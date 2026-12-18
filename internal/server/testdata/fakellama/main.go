@@ -15,11 +15,33 @@ func main() {
 	model := flag.String("model", "", "")
 	flag.Int("ctx-size", 0, "")
 	flag.Bool("jinja", false, "")
-	flag.Int("n-gpu-layers", 0, "")
+	parallel := flag.Int("parallel", -1, "")
+	layers := flag.Int("n-gpu-layers", -1, "")
+	device := flag.String("device", "", "")
+	batch := flag.Int("ubatch-size", 512, "")
+	flag.Bool("no-mmproj-offload", false, "")
 	flag.String("mmproj", "", "")
 	embeddings := flag.Bool("embeddings", false, "")
 	pooling := flag.String("pooling", "", "")
 	flag.Parse()
+	if path := os.Getenv("FAKE_STARTS"); path != "" {
+		mode := "auto"
+		if *device == "none" && *layers == 0 && *batch == 128 && os.Getenv("GGML_BACKEND_PATH") == "" {
+			mode = "cpu"
+		} else if *layers != -1 || *device != "" {
+			mode = "invalid"
+		}
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Fprintln(f, mode, *parallel, *model)
+		f.Close()
+		if cause := os.Getenv("FAKE_EXIT"); cause != "" && (mode != "cpu" || os.Getenv("FAKE_EXIT_CPU") != "") {
+			fmt.Fprintln(os.Stderr, cause, *model)
+			os.Exit(7)
+		}
+	}
 	if _, err := os.Stat(*model); err != nil {
 		fmt.Fprintln(os.Stderr, "model missing:", err)
 		os.Exit(1)

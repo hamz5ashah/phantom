@@ -12,7 +12,7 @@ const monitor = (() => {
   function showTokens(usage, pending = false) {
     count.textContent = usage ? format.format(usage.input + usage.output) : '—';
     detail.textContent = usage
-      ? format.format(usage.input) + ' in · ' + format.format(usage.output) + ' out'
+      ? format.format(usage.input) + ' in · ' + format.format(usage.output) + ' out' + (usage.cpuOnly ? ' · CPU only' : '')
       : pending
         ? 'Preparing reply…'
         : 'No token data';
