@@ -14,6 +14,7 @@ func main() {
 	port := flag.Int("port", 0, "")
 	model := flag.String("model", "", "")
 	flag.Int("ctx-size", 0, "")
+	threads := flag.Int("threads", 0, "")
 	flag.Bool("jinja", false, "")
 	parallel := flag.Int("parallel", -1, "")
 	layers := flag.Int("n-gpu-layers", -1, "")
@@ -41,6 +42,10 @@ func main() {
 			fmt.Fprintln(os.Stderr, cause, *model)
 			os.Exit(7)
 		}
+	}
+	if *threads > 0 && *layers > 0 {
+		fmt.Fprintln(os.Stderr, "load_tensors: Vulkan0 model buffer size = 253.00 MiB")
+		fmt.Fprintf(os.Stderr, "llama threadpool init, n_threads = %d\n", *threads)
 	}
 	if _, err := os.Stat(*model); err != nil {
 		fmt.Fprintln(os.Stderr, "model missing:", err)

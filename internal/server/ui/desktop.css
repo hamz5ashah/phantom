@@ -1035,3 +1035,39 @@ progress {
     transition: none;
   }
 }
+
+#startChat {
+  font-size: 13px;
+  gap: 5px;
+  border: 1px solid var(--edge);
+  padding: 5px 9px;
+}
+#startChat svg, .editMessage svg { width: 15px; height: 15px; }
+.editMessage {
+  display: flex;
+  margin: 4px 0 0 auto;
+  padding: 3px 7px;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.conv button:not(:first-child) { color: #bcc0c7; }
+#editor .row { justify-content: flex-end; margin: 0; }
+#editorTitle { font-size: 17px; }
+#execution { display: block; color: var(--ink); font-size: 11.5px; }
+#monitor { align-items: center; }
+.tuning .row { flex-wrap: wrap; align-items: end; margin-bottom: 6px; }
+.tuning label { flex: 1; min-width: 96px; }
+.tuning input { width: 100%; border: 1px solid var(--edge); border-radius: 6px; padding: 6px; background: var(--bg); }
+@media (max-width: 1040px) {
+  #startChat span, #location span { display: none; }
+  header { gap: 10px; padding-inline: 10px; }
+}
+@media (max-width: 540px) {
+  header { gap: 5px; padding-inline: 5px; }
+  #monitorToggle span, #location { display: none; }
+  #monitorToggle { margin-left: auto; padding: 5px; }
+}
+@media (max-width: 350px) {
+  .modes button svg { display: none; }
+}

@@ -30,6 +30,8 @@ type ToolCall struct {
 
 // Options are Ollama model options; only the common ones are used.
 type Options struct {
+	Threads       int      `json:"num_thread,omitempty"`
+	GPULayers     int      `json:"gpu_layers,omitempty"`
 	CPUOnly       bool     `json:"cpu_only,omitempty"`
 	Temperature   *float64 `json:"temperature,omitempty"`
 	TopP          *float64 `json:"top_p,omitempty"`
@@ -70,6 +72,7 @@ type GenerateRequest struct {
 
 // ChatResponse is one line of the /api/chat stream (or the whole reply).
 type ChatResponse struct {
+	Execution          string   `json:"execution,omitempty"`
 	CPUOnly            bool     `json:"cpu_only,omitempty"`
 	Model              string   `json:"model"`
 	CreatedAt          string   `json:"created_at"`
@@ -292,12 +295,13 @@ type OAResponse struct {
 // Assembler turns llama-server output into Ollama responses, accumulating
 // streamed tool-call fragments until they are complete.
 type Assembler struct {
-	CPUOnly  bool
-	Monitor  bool
-	Model    string
-	Generate bool // shape lines as /api/generate responses
-	Start    time.Time
-	LoadDur  time.Duration
+	Execution string
+	CPUOnly   bool
+	Monitor   bool
+	Model     string
+	Generate  bool // shape lines as /api/generate responses
+	Start     time.Time
+	LoadDur   time.Duration
 
 	calls    map[int]*oaToolCall
 	order    []int
@@ -403,6 +407,9 @@ func (a *Assembler) line(text, think string, calls []ToolCall) *ChatResponse {
 	a.content.WriteString(text)
 	a.thinking.WriteString(think)
 	r := &ChatResponse{Model: a.Model, CreatedAt: Now(), CPUOnly: a.Monitor && a.CPUOnly}
+	if a.Monitor {
+		r.Execution = a.Execution
+	}
 	if a.Generate {
 		r.Response, r.Thinking = &text, think
 	} else {

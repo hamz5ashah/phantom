@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -23,6 +24,8 @@ type Model struct {
 	Weights   string // GGUF file
 	Projector string // optional mmproj file for vision models
 	Ctx       int    // context length (0 = default)
+	Threads   int
+	GPULayers int
 	CPUOnly   bool   // explicitly disable GPU acceleration
 	Embedding bool   // serve embeddings instead of chat
 	Pooling   string // embedding pooling override ("mean"); empty = the model's own
@@ -38,6 +41,7 @@ func (m Model) key() string {
 // Loaded is a running llama-server for one model.
 type Loaded struct {
 	Model     Model
+	Execution string // model allocation and CPU thread summary
 	CPUOnly   bool   // also true after automatic fallback
 	URL       string // http://127.0.0.1:<port>
 	ExpiresAt time.Time
@@ -70,6 +74,13 @@ const DefaultCtx = 4096
 // Call the returned release func when the request is finished; keepAlive < 0
 // keeps the model loaded until the server stops, 0 unloads it right after.
 func (r *Runner) Acquire(ctx context.Context, m Model, keepAlive *time.Duration) (*Loaded, func(), error) {
+	if m.Threads < 0 || m.Threads > 128 || m.GPULayers < 0 || m.GPULayers > 256 {
+		return nil, nil, errors.New("Choose up to 128 CPU threads and 256 GPU layers, or leave them on Auto.")
+	}
+	m.Threads = min(m.Threads, runtime.NumCPU())
+	if m.CPUOnly {
+		m.GPULayers = 0
+	}
 	if m.Ctx <= 0 {
 		m.Ctx = DefaultCtx
 	}
@@ -163,7 +174,7 @@ func (r *Runner) Running() []Loaded {
 	defer r.mu.Unlock()
 	out := make([]Loaded, 0, len(r.loaded))
 	for _, l := range r.loaded {
-		out = append(out, Loaded{Model: l.Model, CPUOnly: l.CPUOnly, URL: l.URL, ExpiresAt: l.ExpiresAt})
+		out = append(out, Loaded{Model: l.Model, Execution: l.Execution, CPUOnly: l.CPUOnly, URL: l.URL, ExpiresAt: l.ExpiresAt})
 	}
 	return out
 }
@@ -274,6 +285,12 @@ func (r *Runner) launch(ctx context.Context, m Model, cpu bool) (*Loaded, error)
 			args = append(args, "--pooling", m.Pooling)
 		}
 	}
+	if m.Threads > 0 {
+		args = append(args, "--threads", strconv.Itoa(m.Threads))
+	}
+	if !cpu && m.GPULayers > 0 {
+		args = append(args, "--n-gpu-layers", strconv.Itoa(m.GPULayers))
+	}
 	args = append(args, r.ExtraArgs...)
 	if cpu {
 		args = append(args, "--device", "none", "--n-gpu-layers", "0")
@@ -283,6 +300,10 @@ func (r *Runner) launch(ctx context.Context, m Model, cpu bool) (*Loaded, error)
 	}
 	cmd := exec.Command(r.Binary, args...)
 	configureBackend(cmd, cpu)
+	if cmd.Dir != "" {
+		// The packaged engine lists real tensor allocations at this log level.
+		cmd.Args = append(cmd.Args, "--verbosity", "4")
+	}
 	hideWindow(cmd)
 	startup := &startupLog{}
 	var logw io.Writer = startup
@@ -307,7 +328,7 @@ func (r *Runner) launch(ctx context.Context, m Model, cpu bool) (*Loaded, error)
 		}
 		return nil, err
 	}
-	startup.finish()
+	l.Execution = executionSummary(startup.finish(), cpu)
 	return l, nil
 }
 

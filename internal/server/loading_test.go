@@ -96,3 +96,31 @@ func TestModelStartup(t *testing.T) {
 		})
 	}
 }
+
+func TestPerformanceOptions(t *testing.T) {
+	hs, s := newTestServer(t)
+	name, err := s.saveImport("test", strings.NewReader("fake weights"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		cpu, monitor bool
+		want         string
+	}{{false, true, "GPU · 253 MiB · 1 thread"}, {false, false, ""}, {true, true, "CPU only"}} {
+		res := postJSON(t, hs.URL+"/api/chat", map[string]any{
+			"model": name, "monitor": tc.monitor, "stream": false,
+			"options":  map[string]any{"num_thread": 1, "gpu_layers": 2, "cpu_only": tc.cpu},
+			"messages": []map[string]string{{"role": "user", "content": "hello"}},
+		})
+		var item struct{ Execution string }
+		err := json.NewDecoder(res.Body).Decode(&item)
+		res.Body.Close()
+		if err != nil || res.StatusCode != 200 || item.Execution != tc.want {
+			t.Fatalf("%+v: %v %v %v", tc, item, err, res.Status)
+		}
+		loaded := s.Runner.Running()
+		if len(loaded) != 1 || loaded[0].CPUOnly != tc.cpu || loaded[0].Model.Threads != 1 {
+			t.Fatal(loaded)
+		}
+	}
+}

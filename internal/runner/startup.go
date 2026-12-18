@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -45,7 +47,7 @@ type startupLog struct {
 	done bool
 }
 
-const logLimit = 16 * 1024
+const logLimit = 64 * 1024
 
 func (s *startupLog) Write(p []byte) (int, error) {
 	s.mu.Lock()
@@ -119,4 +121,52 @@ func diagnose(log string, code int) *loadFailure {
 		}
 		return &loadFailure{"The engine stopped during startup (" + status + ").", true}
 	}
+}
+
+var (
+	modelBuffer = regexp.MustCompile(`load_tensors:\s+(\S+)\s+model buffer size\s*=\s*([0-9.]+) MiB`)
+	threadCount = regexp.MustCompile(`llama threadpool init, n_threads = ([0-9]+)`)
+)
+
+// b13171 can report offloaded layers even with no GPU. Only count actual
+// device model allocations, excluding host staging, KV and compute buffers.
+// Never expose raw log lines or paths to the browser.
+func executionSummary(log string, forced bool) string {
+	var deviceMiB float64
+	host, unknown := false, false
+	for _, m := range modelBuffer.FindAllStringSubmatch(log, -1) {
+		n, err := strconv.ParseFloat(m[2], 64)
+		if err != nil || n <= 0 {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(m[1], "CPU"), strings.HasSuffix(m[1], "_Host"):
+			host = true
+		case strings.HasPrefix(m[1], "Vulkan"), strings.HasPrefix(m[1], "CUDA"), strings.HasPrefix(m[1], "ROCm"), strings.HasPrefix(m[1], "Metal"):
+			deviceMiB += n
+		default:
+			unknown = true
+		}
+	}
+	var mode string
+	switch {
+	case forced:
+		mode = "CPU only"
+	case len(log) >= logLimit:
+		return ""
+	case deviceMiB > 0:
+		mode = fmt.Sprintf("GPU · %.0f MiB", deviceMiB)
+	case host && !unknown:
+		mode = "CPU"
+	default:
+		return ""
+	}
+	if m := threadCount.FindStringSubmatch(log); m != nil {
+		if m[1] == "1" {
+			mode += " · 1 thread"
+		} else {
+			mode += " · " + m[1] + " threads"
+		}
+	}
+	return mode
 }
