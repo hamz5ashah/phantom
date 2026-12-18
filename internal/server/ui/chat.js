@@ -24,6 +24,7 @@ let convs = store.get('convs', []),
   ctrl = null;
 const cfg = Object.assign(
   {
+    cpuOnly: false,
     workspace: '',
     instructions: '',
     web: false,
@@ -291,7 +292,12 @@ async function send() {
   bottom();
   ctrl = new AbortController();
   try {
-    const request = { model, messages: cur.history, monitor: true };
+    const request = {
+      model,
+      messages: cur.history,
+      monitor: true,
+      options: { cpu_only: cfg.cpuOnly },
+    };
     if (agent)
       Object.assign(request, {
         workspace: cfg.workspace,
@@ -318,6 +324,7 @@ async function send() {
           output: ev.eval_count || 0,
           ns: ev.eval_duration || 0,
           steps: ev.steps || 1,
+          cpuOnly: !!ev.cpu_only,
         };
         monitor.showTokens(reply.usage);
       }
@@ -441,7 +448,7 @@ function modeLabel() {
     ? (cfg.auto ? 'Auto-approve · ' : 'Ask before editing · ') +
       (cfg.workspace ? cfg.workspace.split(/[\\/]/).pop() : 'default workspace')
     : '';
-  $('#location span').textContent = agent && cfg.web ? 'Web search enabled' : 'On this device';
+  $('#location span').textContent = agent && cfg.web ? 'Web search enabled' : cfg.cpuOnly ? 'CPU only' : 'On this device';
 }
 $('#chatMode').onclick = () => {
   agent = false;
@@ -491,6 +498,7 @@ async function loadSkills() {
   } catch {}
 }
 function openSettings() {
+  $('#cpuOnly').checked = cfg.cpuOnly;
   $('#workspace').value = cfg.workspace;
   $('#instructions').value = cfg.instructions;
   $('#web').checked = cfg.web;
@@ -503,6 +511,7 @@ function openSettings() {
 }
 function closeSettings() {
   Object.assign(cfg, {
+    cpuOnly: $('#cpuOnly').checked,
     workspace: $('#workspace').value.trim(),
     instructions: $('#instructions').value,
     web: $('#web').checked,

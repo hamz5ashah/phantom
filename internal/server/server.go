@@ -119,7 +119,7 @@ func (s *Server) tags(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) ps(w http.ResponseWriter, _ *http.Request) {
 	out := []map[string]any{}
 	for _, l := range s.Runner.Running() {
-		item := map[string]any{"name": l.Model.Name, "model": l.Model.Name, "expires_at": l.ExpiresAt, "context_length": l.Model.Ctx}
+		item := map[string]any{"name": l.Model.Name, "model": l.Model.Name, "expires_at": l.ExpiresAt, "context_length": l.Model.Ctx, "cpu_only": l.CPUOnly}
 		if m, err := s.Store.Get(l.Model.Name); err == nil {
 			i := s.info(m)
 			item["size"], item["digest"], item["details"] = i.Size, i.Digest, i.Details
@@ -216,19 +216,19 @@ func (s *Server) generate(w http.ResponseWriter, r *http.Request) {
 	}
 	// An empty prompt just loads (or with keep_alive 0, unloads) the model.
 	if req.Prompt == "" && len(req.Images) == 0 {
-		s.loadOnly(w, r, req.Model, req.KeepAlive)
+		s.loadOnly(w, r, req.Model, req.Options, req.KeepAlive)
 		return
 	}
 	s.complete(w, r, api.FromGenerate(&req), true)
 }
 
-func (s *Server) loadOnly(w http.ResponseWriter, r *http.Request, model string, ka *api.Duration) {
+func (s *Server) loadOnly(w http.ResponseWriter, r *http.Request, model string, opts api.Options, ka *api.Duration) {
 	if ka != nil && ka.Duration == 0 {
 		s.Runner.Unload(mustName(model))
 		writeJSON(w, api.ChatResponse{Model: model, CreatedAt: api.Now(), Done: true, DoneReason: "unload"})
 		return
 	}
-	_, release, _, err := s.acquire(r.Context(), model, 0, ka, false)
+	_, release, _, err := s.acquire(r.Context(), model, opts, ka, false)
 	if err != nil {
 		writeErr(w, statusFor(err), err)
 		return
@@ -238,7 +238,7 @@ func (s *Server) loadOnly(w http.ResponseWriter, r *http.Request, model string, 
 	writeJSON(w, api.ChatResponse{Model: model, CreatedAt: api.Now(), Response: &empty, Done: true, DoneReason: "load"})
 }
 
-func (s *Server) acquire(ctx context.Context, model string, numCtx int, ka *api.Duration, embedding bool, pooling ...string) (*runner.Loaded, func(), time.Duration, error) {
+func (s *Server) acquire(ctx context.Context, model string, opts api.Options, ka *api.Duration, embedding bool, pooling ...string) (*runner.Loaded, func(), time.Duration, error) {
 	m, err := s.Store.Get(model)
 	if err != nil {
 		return nil, nil, 0, err
@@ -252,7 +252,7 @@ func (s *Server) acquire(ctx context.Context, model string, numCtx int, ka *api.
 	if ka != nil {
 		keep = &ka.Duration
 	}
-	rm := runner.Model{Name: m.Name.String(), Weights: weights, Projector: proj, Ctx: numCtx, Embedding: embedding}
+	rm := runner.Model{Name: m.Name.String(), Weights: weights, Projector: proj, Ctx: opts.NumCtx, CPUOnly: opts.CPUOnly, Embedding: embedding}
 	if len(pooling) > 0 {
 		rm.Pooling = pooling[0]
 	}
@@ -268,7 +268,7 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request, req *api.ChatR
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	l, release, loadDur, err := s.acquire(r.Context(), req.Model, req.Options.NumCtx, req.KeepAlive, false)
+	l, release, loadDur, err := s.acquire(r.Context(), req.Model, req.Options, req.KeepAlive, false)
 	if err != nil {
 		writeErr(w, statusFor(err), err)
 		return
@@ -294,7 +294,10 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request, req *api.ChatR
 		return
 	}
 
-	asm := &api.Assembler{Monitor: req.Monitor, Model: req.Model, Generate: generate, Start: start, LoadDur: loadDur}
+	asm := &api.Assembler{
+		Monitor: req.Monitor, CPUOnly: l.CPUOnly, Model: req.Model,
+		Generate: generate, Start: start, LoadDur: loadDur,
+	}
 	if !oa.Stream {
 		var c api.OAResponse
 		if err := json.NewDecoder(resp.Body).Decode(&c); err != nil {
@@ -372,7 +375,7 @@ func (s *Server) embed(w http.ResponseWriter, r *http.Request) {
 	// Chat models have no pooling of their own, which llama.cpp refuses for
 	// OpenAI-style embeddings; reload such a model with mean pooling once.
 	for _, pooling := range []string{"", "mean"} {
-		l, release, ld, err := s.acquire(r.Context(), req.Model, req.Options.NumCtx, req.KeepAlive, true, pooling)
+		l, release, ld, err := s.acquire(r.Context(), req.Model, req.Options, req.KeepAlive, true, pooling)
 		if err != nil {
 			writeErr(w, statusFor(err), err)
 			return
@@ -455,7 +458,7 @@ func (s *Server) openAIProxy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New(`request needs a "model"`))
 		return
 	}
-	l, release, _, err := s.acquire(r.Context(), head.Model, 0, nil, r.URL.Path == "/v1/embeddings")
+	l, release, _, err := s.acquire(r.Context(), head.Model, api.Options{}, nil, r.URL.Path == "/v1/embeddings")
 	if err != nil {
 		writeErr(w, statusFor(err), err)
 		return

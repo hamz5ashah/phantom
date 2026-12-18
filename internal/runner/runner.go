@@ -23,6 +23,7 @@ type Model struct {
 	Weights   string // GGUF file
 	Projector string // optional mmproj file for vision models
 	Ctx       int    // context length (0 = default)
+	CPUOnly   bool   // explicitly disable GPU acceleration
 	Embedding bool   // serve embeddings instead of chat
 	Pooling   string // embedding pooling override ("mean"); empty = the model's own
 }
@@ -37,6 +38,7 @@ func (m Model) key() string {
 // Loaded is a running llama-server for one model.
 type Loaded struct {
 	Model     Model
+	CPUOnly   bool   // also true after automatic fallback
 	URL       string // http://127.0.0.1:<port>
 	ExpiresAt time.Time
 	cmd       *exec.Cmd
@@ -77,6 +79,10 @@ func (r *Runner) Acquire(ctx context.Context, m Model, keepAlive *time.Duration)
 	}
 	l := r.loaded[m.key()]
 	if l != nil && (l.Model != m || l.dead()) {
+		if l.busy > 0 && !l.dead() {
+			r.mu.Unlock()
+			return nil, nil, errors.New("This model is busy. Wait for the current reply before changing load settings.")
+		}
 		r.stopLocked(l)
 		l = nil
 	}
@@ -157,7 +163,7 @@ func (r *Runner) Running() []Loaded {
 	defer r.mu.Unlock()
 	out := make([]Loaded, 0, len(r.loaded))
 	for _, l := range r.loaded {
-		out = append(out, Loaded{Model: l.Model, URL: l.URL, ExpiresAt: l.ExpiresAt})
+		out = append(out, Loaded{Model: l.Model, CPUOnly: l.CPUOnly, URL: l.URL, ExpiresAt: l.ExpiresAt})
 	}
 	return out
 }
@@ -208,22 +214,59 @@ func (r *Runner) start(ctx context.Context, m Model) (*Loaded, error) {
 	if r.Binary == "" {
 		return nil, errors.New("Phantom runtime is missing. Repair the installation")
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	l, err := r.launch(ctx, m, m.CPUOnly)
+	var failure *loadFailure
+	if m.CPUOnly || !errors.As(err, &failure) || !failure.retry {
+		return l, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if r.Log != nil {
+		fmt.Fprintln(r.Log, "Phantom: retrying the same model on CPU.")
+	}
+	l, err = r.launch(ctx, m, true)
+	if err != nil && ctx.Err() == nil {
+		return nil, fmt.Errorf("Automatic loading and the CPU retry both failed. %w", err)
+	}
+	return l, err
+}
+
+func (r *Runner) launch(ctx context.Context, m Model, cpu bool) (*Loaded, error) {
 	port, err := freePort()
 	if err != nil {
 		return nil, err
 	}
+	// The packaged server runs from the runtime directory.
+	weights, err := filepath.Abs(m.Weights)
+	if err != nil {
+		return nil, err
+	}
 	args := []string{
-		"--model", m.Weights,
+		"--model", weights,
 		"--host", "127.0.0.1",
 		"--port", strconv.Itoa(port),
 		"--ctx-size", strconv.Itoa(m.Ctx),
 		// Use the chat template inside the GGUF file (tool calls, thinking).
 		"--jinja",
-		// Offload as many layers as fit to the GPU; CPU-only builds ignore it.
-		"--n-gpu-layers", "999",
+	}
+	// One chat slot keeps the requested context together. Leave layer
+	// placement unset so llama.cpp can fit it to available VRAM.
+	if !m.Embedding {
+		args = append(args, "--parallel", "1")
 	}
 	if m.Projector != "" && !m.Embedding {
-		args = append(args, "--mmproj", m.Projector)
+		proj, err := filepath.Abs(m.Projector)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--mmproj", proj)
+		if cpu {
+			args = append(args, "--no-mmproj-offload")
+		}
 	}
 	if m.Embedding {
 		args = append(args, "--embeddings")
@@ -232,26 +275,43 @@ func (r *Runner) start(ctx context.Context, m Model) (*Loaded, error) {
 		}
 	}
 	args = append(args, r.ExtraArgs...)
+	if cpu {
+		args = append(args, "--device", "none", "--n-gpu-layers", "0")
+		if !m.Embedding {
+			args = append(args, "--ubatch-size", "128")
+		}
+	}
 	cmd := exec.Command(r.Binary, args...)
+	configureBackend(cmd, cpu)
 	hideWindow(cmd)
-	logw := r.Log
-	if logw == nil {
-		logw = io.Discard
+	startup := &startupLog{}
+	var logw io.Writer = startup
+	if r.Log != nil {
+		logw = io.MultiWriter(startup, r.Log)
 	}
 	cmd.Stdout, cmd.Stderr = logw, logw
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("could not start llama-server: %w", err)
 	}
-	l := &Loaded{Model: m, URL: fmt.Sprintf("http://127.0.0.1:%d", port), cmd: cmd, exited: make(chan struct{})}
+	l := &Loaded{Model: m, CPUOnly: cpu, URL: fmt.Sprintf("http://127.0.0.1:%d", port), cmd: cmd, exited: make(chan struct{})}
 	go func() { _ = cmd.Wait(); close(l.exited) }()
 
 	if err := waitHealthy(ctx, l); err != nil {
 		_ = cmd.Process.Kill()
 		<-l.exited
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if errors.Is(err, errStartupExit) {
+			return nil, diagnose(startup.finish(), cmd.ProcessState.ExitCode())
+		}
 		return nil, err
 	}
+	startup.finish()
 	return l, nil
 }
+
+var errStartupExit = errors.New("engine exited during startup")
 
 // waitHealthy polls /health until the model is loaded (llama-server answers
 // 503 while loading).
@@ -263,7 +323,7 @@ func waitHealthy(ctx context.Context, l *Loaded) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-l.exited:
-			return fmt.Errorf("llama-server exited while loading %s (not enough memory, or an unsupported model?)", l.Model.Name)
+			return errStartupExit
 		case <-time.After(200 * time.Millisecond):
 		}
 		resp, err := client.Get(l.URL + "/health")
@@ -303,7 +363,7 @@ func FindBinary(runtimeDir string) string {
 	if runtimeDir != "" && os.Getenv("PHANTOM_RUNTIME") != "" {
 		candidates = append([]string{filepath.Join(runtimeDir, name)}, candidates...)
 	} else if runtimeDir != "" {
-		candidates = append(candidates, filepath.Join(runtimeDir,name))
+		candidates = append(candidates, filepath.Join(runtimeDir, name))
 	}
 	for _, c := range candidates {
 		if fi, err := os.Stat(c); err == nil && !fi.IsDir() {

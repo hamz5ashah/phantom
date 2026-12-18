@@ -8,7 +8,7 @@ import (
 )
 
 func TestAgentEndpoint(t *testing.T) {
-	hs, _ := newTestServer(t)
+	hs, srv := newTestServer(t)
 	pull := postJSON(t, hs.URL+"/api/pull", map[string]any{"model": "qwen3:0.6b"})
 	io.Copy(io.Discard, pull.Body) // wait for the download to finish
 	pull.Body.Close()
@@ -18,6 +18,7 @@ func TestAgentEndpoint(t *testing.T) {
 		"workspace": t.TempDir(),
 		"max_steps": 2,
 		"monitor":   true,
+		"options":   map[string]bool{"cpu_only": true},
 		"messages":  []map[string]any{{"role": "user", "content": "hi"}},
 	})
 	defer resp.Body.Close()
@@ -48,10 +49,13 @@ func TestAgentEndpoint(t *testing.T) {
 			final = ev
 		}
 	}
+	if running := srv.Runner.Running(); len(running) != 1 || !running[0].Model.CPUOnly {
+		t.Fatal("agent ignored CPU-only setting")
+	}
 	if !strings.Contains(text.String(), "echo: ") {
 		t.Errorf("streamed text = %q", text.String())
 	}
-	if usage["prompt_eval_count"] != float64(14) || usage["eval_count"] != float64(6) || usage["steps"] != float64(2) {
+	if usage["cpu_only"] != true || usage["prompt_eval_count"] != float64(14) || usage["eval_count"] != float64(6) || usage["steps"] != float64(2) {
 		t.Errorf("agent usage: %v", usage)
 	}
 	if calls != 2 || results != 2 {

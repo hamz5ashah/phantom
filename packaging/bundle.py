@@ -59,10 +59,14 @@ def stage_runtime(target):
         if item.suffix == ".exe" or (not item.suffix and item.name.startswith(("llama", "ggml-"))):
             item.unlink()
 
-    # Both are loadable backends. The CPU code must work without a Vulkan driver.
+    # Keep the plugin out of ggml's auto-discovery path. Phantom loads it
+    # explicitly on the first attempt and can restart without driver probing.
     for pattern in ("*ggml-vulkan.*", "*ggml-cpu*"):
         if not any(runtime.glob(pattern)):
             raise RuntimeError(f"Missing backend {pattern} for {target}")
+    plugin = runtime / ("ggml-vulkan.dll" if target.startswith("windows") else "libggml-vulkan.so")
+    (runtime / "vulkan").mkdir()
+    plugin.rename(runtime / "vulkan" / plugin.name)
 
 
 def stage(target):

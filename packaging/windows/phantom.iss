@@ -51,6 +51,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"
 Name: "addtopath"; Description: "Add Phantom to PATH, so the ""phantom"" command works in a terminal"; GroupDescription: "Command line:"
 
+[InstallDelete]
+; An older copy here would still be discovered on a CPU-only retry.
+Type: files; Name: "{app}\runtime\ggml-vulkan.dll"
+
 [Files]
 Source: "..\..\dist\windows-amd64\runtime\*"; DestDir: "{app}\runtime"; Flags: ignoreversion recursesubdirs
 Source: "..\..\dist\windows-amd64\starter\*"; DestDir: "{app}\starter"; Flags: ignoreversion recursesubdirs nocompression
