@@ -6,13 +6,16 @@ const monitor = (() => {
   const count = document.getElementById('tokenCount');
   const speed = document.getElementById('tokenSpeed');
   const detail = document.getElementById('tokenDetail');
+  const execution = document.getElementById('execution');
   const format = new Intl.NumberFormat();
   let timer, request;
 
   function showTokens(usage, pending = false) {
+    execution.textContent = usage?.execution || (usage?.cpuOnly ? 'CPU only' : '');
+    execution.hidden = !execution.textContent;
     count.textContent = usage ? format.format(usage.input + usage.output) : '—';
     detail.textContent = usage
-      ? format.format(usage.input) + ' in · ' + format.format(usage.output) + ' out' + (usage.cpuOnly ? ' · CPU only' : '')
+      ? format.format(usage.input) + ' in · ' + format.format(usage.output) + ' out'
       : pending
         ? 'Preparing reply…'
         : 'No token data';

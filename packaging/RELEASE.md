@@ -1,8 +1,10 @@
-## Model loading
+## Chats and model performance
 
-Phantom lets llama.cpp fit model layers to the available graphics memory. If the engine exits during startup, Phantom can retry the same model once on CPU without loading the Vulkan driver. Your model selection and existing downloads stay in place.
-
-Choose **Settings → Use CPU only** to skip GPU startup for Chat and Agent. **Monitor** shows **CPU only** when this setting or the automatic retry is active. If a model still fails to load, Phantom reports recognized memory, file or compatibility problems and shows an exit code for unexpected failures.
+- Start a new chat from the header or sidebar, even during a reply.
+- Click **Edit** below your message to send a revision in a new conversation. Earlier messages and attachments carry over. The original conversation stays in history.
+- Rename a recent chat with the pencil beside its title.
+- See where the model runs in **Monitor**. The last reply’s generation speed stays visible while the hardware meters continue updating.
+- Adjust CPU threads and GPU layers per model in **Settings → Model performance**. Leave either field blank for Auto. If GPU loading fails, Phantom can retry on CPU.
 
 ## Windows and Linux
 

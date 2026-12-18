@@ -104,6 +104,9 @@
             <svg><use href="#agent" /></svg>Agent
           </button>
         </div>
+        <button id="startChat" aria-label="New chat" title="New chat">
+          <svg><use href="#plus" /></svg><span>New chat</span>
+        </button>
         <span id="location"
           ><svg><use href="#computer" /></svg><span>On this device</span></span
         >
@@ -121,9 +124,10 @@
       <section id="monitor" hidden aria-label="Latest reply and system usage">
         <div id="tokens" title="Input includes context. Agent totals include each model step.">
           <div class="reading">
-            <span>Tokens</span><strong id="tokenCount">—</strong><span id="tokenSpeed"></span>
+            <span>Tokens</span><strong id="tokenCount">—</strong><span id="tokenSpeed" title="Generation speed in tokens per second, excluding startup and the first token"></span>
           </div>
           <span id="tokenDetail">No reply yet</span>
+          <span id="execution" title="Model placement, GPU memory used for weights and CPU threads for this reply" hidden></span>
         </div>
         <div class="resource" id="cpu" title="System-wide CPU usage">
           <div class="reading"><span>CPU</span><strong>…</strong></div>
@@ -187,6 +191,18 @@
       </footer>
     </main>
 
+    <dialog id="editor" aria-labelledby="editorTitle">
+      <form class="db">
+        <b id="editorTitle">Edit message</b>
+        <input type="text" maxlength="100" aria-label="Chat name" id="chatName" />
+        <textarea class="field" id="editText" aria-label="Edit message" rows="5"></textarea>
+        <small id="editHint"></small>
+        <div class="row">
+          <button type="button" id="cancelEdit">Cancel</button>
+          <button type="submit" class="primary" id="applyEdit">Send as new chat</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="library" aria-labelledby="libraryTitle">
       <div class="dh">
         <b id="libraryTitle">Models</b>
@@ -243,6 +259,16 @@
             >Use CPU only<small>Skip the GPU for Chat and Agent. Replies may take longer.</small></span
           ></label
         >
+        <div class="tuning">
+          <b>Model performance</b>
+          <small id="tuningModel"></small>
+          <div class="row">
+            <label>CPU threads<input id="threads" type="number" min="1" max="128" placeholder="Auto" /></label>
+            <label>GPU layers<input id="gpuLayers" type="number" min="1" max="256" placeholder="Auto" /></label>
+            <button id="resetTuning" class="btn small">Reset</button>
+          </div>
+          <small>Leave blank for Auto. Adjust one value at a time and compare reply speed in Monitor. Changes apply to this model on the next message.</small>
+        </div>
         <label
           >Workspace folder
           <small

@@ -17,6 +17,7 @@ const store = {
     } catch {}
   },
 };
+let newChatPending = false;
 let convs = store.get('convs', []),
   cur = null,
   attachments = [],
@@ -25,6 +26,7 @@ let convs = store.get('convs', []),
 const cfg = Object.assign(
   {
     cpuOnly: false,
+    tuning: {},
     workspace: '',
     instructions: '',
     web: false,
@@ -89,17 +91,24 @@ function displayName(name) {
 }
 const icon = (name) => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
 function newConv() {
-  if (busy) return;
+  closeSide();
+  if (busy) {
+    newChatPending = true;
+    ctrl?.abort();
+    return;
+  }
   convs = convs.filter((c) => c.view.length);
   cur = { id: Date.now().toString(36), title: 'New chat', history: [], view: [] };
   convs.unshift(cur);
   $('#filter').value = '';
+  $('#filter').hidden = true;
   attachments = [];
   renderFiles();
   $('#input').value = '';
   save();
   renderList();
   renderThread();
+  $('main').scrollTop = 0;
   $('#input').focus();
 }
 function renderList() {
@@ -123,6 +132,11 @@ function renderList() {
       renderThread();
       closeSide();
     };
+    const rename = document.createElement('button');
+    rename.title = 'Rename chat';
+    rename.setAttribute('aria-label', 'Rename ' + c.title);
+    rename.innerHTML = icon('edit');
+    rename.onclick = () => editChat(c);
     const del = document.createElement('button');
     del.title = 'Delete chat';
     del.setAttribute('aria-label', 'Delete ' + c.title);
@@ -136,7 +150,7 @@ function renderList() {
       renderList();
       renderThread();
     };
-    row.append(open, del);
+    row.append(open, rename, del);
     list.append(row);
   }
   if (!list.children.length) {
@@ -153,7 +167,7 @@ function renderThread() {
   grow();
   if (!cur.view.length) return;
   cur.view.forEach((v) => {
-    if (v.role === 'user') addUser(v.text, v.files);
+    if (v.role === 'user') addUser(v);
     else {
       const a = addAsst(v.model);
       (v.parts || []).forEach((p) => replay(a, p));
@@ -165,10 +179,78 @@ const bottom = () => {
   const s = $('#scroll');
   s.scrollTop = s.scrollHeight;
 };
-function addUser(text, files) {
+// Each user turn corresponds to one history record even when an agent
+// used several tools between turns. Keep the original conversation intact.
+function editChat(chat, turn) {
+  if (busy) return;
+  const dialog = $('#editor'), name = $('#chatName'), message = $('#editText');
+  name.hidden = !!turn;
+  message.hidden = !turn;
+  const field = turn ? message : name;
+  field.value = turn ? turn.text : chat.title;
+  $('#editorTitle').textContent = turn ? 'Edit message' : 'Rename chat';
+  $('#applyEdit').textContent = turn ? 'Send as new chat' : 'Save';
+  const hint = $('#editHint');
+  hint.hidden = !turn;
+  hint.textContent = turn
+    ? 'Keeps earlier messages and attachments in a new chat. The original stays unchanged.' +
+      (agent ? ' Agent will run again. Previous file changes stay in place.' : '')
+    : '';
+  const validate = () => {
+    $('#applyEdit').disabled = !field.value.trim() && !turn?.files?.length;
+  };
+  field.oninput = validate;
+  validate();
+  dialog.querySelector('form').onsubmit = (event) => {
+    event.preventDefault();
+    if (busy || $('#applyEdit').disabled) return;
+    const text = field.value.trim();
+    if (!turn) {
+      chat.title = text;
+      dialog.close();
+      save();
+      renderList();
+      return;
+    }
+    const index = chat.view.indexOf(turn);
+    const ordinal = chat.view.slice(0, index).filter((v) => v.role === 'user').length;
+    let seen = 0;
+    const at = chat.history.findIndex((m) => m.role === 'user' && seen++ === ordinal);
+    const content = chat.history[at]?.content;
+    if (!$('#model').value || at < 0 || typeof content !== 'string' || !content.startsWith(turn.text)) {
+      hint.textContent = 'Check the selected model and the saved message before retrying.';
+      return;
+    }
+    const suffix = turn.files?.length ? content.slice(turn.text.length) : '';
+    dialog.close();
+    const draft = $('#input').value, pendingFiles = attachments;
+    newConv();
+    cur.view = chat.view.slice(0, index);
+    cur.history = chat.history.slice(0, at);
+    cur.title = (text || turn.files[0]).slice(0, 40) + ' · Edited';
+    $('#input').value = draft;
+    attachments = pendingFiles;
+    renderFiles();
+    renderThread();
+    submitTurn(text, turn.files || [], text + suffix);
+  };
+  dialog.showModal();
+  field.focus();
+  field.select();
+}
+$('#cancelEdit').onclick = () => $('#editor').close();
+
+function addUser(turn) {
+  const { text, files } = turn;
   const d = document.createElement('div');
   d.className = 'msg user';
   d.innerHTML = `<div class="bubble">${esc(text)}${files && files.length ? '\n\nAttached · ' + files.map(esc).join(', ') : ''}</div>`;
+  const edit = document.createElement('button');
+  edit.className = 'editMessage';
+  edit.innerHTML = icon('edit') + 'Edit';
+  edit.setAttribute('aria-label', 'Edit message');
+  edit.onclick = () => editChat(cur, turn);
+  d.append(edit);
   $('#thread').appendChild(d);
 }
 function addAsst(model) {
@@ -270,14 +352,19 @@ async function send() {
   renderFiles();
   input.value = '';
   grow();
-  if (cur.title === 'New chat') {
+  return submitTurn(text, names, body);
+}
+
+async function submitTurn(text, names, body) {
+  if (!cur.view.length && cur.title === 'New chat') {
     cur.title = (text || names[0]).slice(0, 40);
   }
-  cur.view.push({ role: 'user', text, files: names });
+  const turn = { role: 'user', text, files: names };
+  cur.view.push(turn);
   renderList();
   cur.history.push({ role: 'user', content: body });
   if (cur.view.length === 1) renderThread();
-  else addUser(text, names);
+  else addUser(turn);
   const model = $('#model').value;
   const a = addAsst(model),
     parts = [];
@@ -296,7 +383,7 @@ async function send() {
       model,
       messages: cur.history,
       monitor: true,
-      options: { cpu_only: cfg.cpuOnly },
+      options: { ...cfg.tuning[model], cpu_only: cfg.cpuOnly },
     };
     if (agent)
       Object.assign(request, {
@@ -325,6 +412,7 @@ async function send() {
           ns: ev.eval_duration || 0,
           steps: ev.steps || 1,
           cpuOnly: !!ev.cpu_only,
+          execution: ev.execution,
         };
         monitor.showTokens(reply.usage);
       }
@@ -348,6 +436,10 @@ async function send() {
     monitor.showTokens(reply.usage);
     setBusy(false);
     save();
+    if (newChatPending) {
+      newChatPending = false;
+      newConv();
+    }
   }
 }
 function handle(a, parts, ev) {
@@ -396,15 +488,17 @@ function errLine(a, m) {
 }
 function setBusy(b) {
   busy = b;
-  $('#side').inert = b;
+  $('#list').inert = b;
+  document.querySelectorAll('.editMessage').forEach((el) => (el.disabled = b));
   if (b) $('#side').classList.remove('open');
   for (const id of [
     'model',
     'chatMode',
     'agentMode',
     'models',
-    'newchat',
-    'menu',
+    'find',
+    'filter',
+    'openSettings',
     'attach',
     'tWeb',
     'tSkills',
@@ -497,7 +591,22 @@ async function loadSkills() {
       .join('');
   } catch {}
 }
+$('#cpuOnly').onchange = () => {
+  const layers = $('#gpuLayers');
+  if (!layers.validity.valid) layers.value = '';
+  layers.disabled = $('#cpuOnly').checked;
+};
+$('#resetTuning').onclick = () => {
+  $('#threads').value = $('#gpuLayers').value = '';
+};
 function openSettings() {
+  const model = $('#model').value;
+  $('#tuningModel').textContent = displayName(model);
+  $('#tuningModel').closest('.tuning').hidden = !model;
+  $('#tuningModel').dataset.model = model;
+  $('#threads').value = cfg.tuning[model]?.num_thread || '';
+  $('#gpuLayers').value = cfg.tuning[model]?.gpu_layers || '';
+  $('#gpuLayers').disabled = cfg.cpuOnly;
   $('#cpuOnly').checked = cfg.cpuOnly;
   $('#workspace').value = cfg.workspace;
   $('#instructions').value = cfg.instructions;
@@ -510,6 +619,15 @@ function openSettings() {
   $('#settings').showModal();
 }
 function closeSettings() {
+  const model = $('#tuningModel').dataset.model;
+  if (model) {
+    const threads = $('#threads'), layers = $('#gpuLayers');
+    if (!threads.reportValidity() || !layers.reportValidity()) return;
+    cfg.tuning[model] = {
+      num_thread: threads.valueAsNumber || 0,
+      gpu_layers: layers.valueAsNumber || 0,
+    };
+  }
   Object.assign(cfg, {
     cpuOnly: $('#cpuOnly').checked,
     workspace: $('#workspace').value.trim(),
@@ -542,10 +660,7 @@ $('#tSkills').onclick = () => {
   toggles();
 };
 
-$('#newchat').onclick = () => {
-  newConv();
-  $('#side').classList.remove('open');
-};
+$('#startChat').onclick = $('#newchat').onclick = newConv;
 $('#send').onclick = send;
 $('#input').addEventListener('input', grow);
 $('#input').addEventListener('keydown', (e) => {
@@ -556,12 +671,14 @@ $('#input').addEventListener('keydown', (e) => {
 });
 $('#attach').onclick = () => $('#picker').click();
 $('#picker').onchange = async (e) => {
+  const target = cur;
   for (const f of e.target.files) {
     if (f.size > 200 * 1024) {
       alert(f.name + ' is over 200 KB. Put big files in the workspace folder instead.');
       continue;
     }
     const text = await f.text();
+    if (target !== cur || busy) break;
     if (text.includes('\u0000')) {
       alert(f.name + ' looks like a binary file.');
       continue;

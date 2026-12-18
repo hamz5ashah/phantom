@@ -119,7 +119,7 @@ func (s *Server) tags(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) ps(w http.ResponseWriter, _ *http.Request) {
 	out := []map[string]any{}
 	for _, l := range s.Runner.Running() {
-		item := map[string]any{"name": l.Model.Name, "model": l.Model.Name, "expires_at": l.ExpiresAt, "context_length": l.Model.Ctx, "cpu_only": l.CPUOnly}
+		item := map[string]any{"name": l.Model.Name, "model": l.Model.Name, "expires_at": l.ExpiresAt, "context_length": l.Model.Ctx, "cpu_only": l.CPUOnly, "execution": l.Execution}
 		if m, err := s.Store.Get(l.Model.Name); err == nil {
 			i := s.info(m)
 			item["size"], item["digest"], item["details"] = i.Size, i.Digest, i.Details
@@ -252,7 +252,7 @@ func (s *Server) acquire(ctx context.Context, model string, opts api.Options, ka
 	if ka != nil {
 		keep = &ka.Duration
 	}
-	rm := runner.Model{Name: m.Name.String(), Weights: weights, Projector: proj, Ctx: opts.NumCtx, CPUOnly: opts.CPUOnly, Embedding: embedding}
+	rm := runner.Model{Name: m.Name.String(), Weights: weights, Projector: proj, Ctx: opts.NumCtx, Threads: opts.Threads, GPULayers: opts.GPULayers, CPUOnly: opts.CPUOnly, Embedding: embedding}
 	if len(pooling) > 0 {
 		rm.Pooling = pooling[0]
 	}
@@ -295,7 +295,7 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request, req *api.ChatR
 	}
 
 	asm := &api.Assembler{
-		Monitor: req.Monitor, CPUOnly: l.CPUOnly, Model: req.Model,
+		Monitor: req.Monitor, Execution: l.Execution, CPUOnly: l.CPUOnly, Model: req.Model,
 		Generate: generate, Start: start, LoadDur: loadDur,
 	}
 	if !oa.Stream {

@@ -86,3 +86,32 @@ func TestCanceledBeforeStart(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestExecutionSummary(t *testing.T) {
+	host := "load_tensors: offloaded 34/34 layers to GPU\nload_tensors: CPU_Mapped model buffer size = 1024.00 MiB\nllama threadpool init, n_threads = 6\n"
+	device := "load_tensors: Vulkan0 model buffer size = 112.00 MiB\nload_tensors: Vulkan1 model buffer size = 300.00 MiB\n"
+	for _, tc := range []struct {
+		log  string
+		cpu  bool
+		want string
+	}{
+		{host, false, "CPU · 6 threads"},
+		{host + device, false, "GPU · 412 MiB · 6 threads"},
+		{host + "load_tensors: Vulkan_Host model buffer size = 32.00 MiB", false, "CPU · 6 threads"},
+		{host, true, "CPU only · 6 threads"},
+		{"offloaded 34/34 layers to GPU", false, ""},
+	} {
+		if got := executionSummary(tc.log, tc.cpu); got != tc.want {
+			t.Errorf("got %q want %q", got, tc.want)
+		}
+	}
+}
+
+func TestInvalidPerformanceOptions(t *testing.T) {
+	r := Runner{Binary: "must-not-launch"}
+	for _, m := range []Model{{Threads: -1}, {Threads: 129}, {GPULayers: -1}, {GPULayers: 257}} {
+		if _, _, err := r.Acquire(context.Background(), m, nil); err == nil || !strings.Contains(err.Error(), "Auto") {
+			t.Fatal(m, err)
+		}
+	}
+}

@@ -29,6 +29,15 @@ The desktop view uses your installed browser. **Chat** uses the local model.
 Switch to **Agent** for workspace tools. Small models can struggle with
 multi-step tasks. Review proposed edits before approving them.
 
+## Chat controls
+
+Select **New chat** in the sidebar or **+** in the header. Starting a new
+chat during a reply stops generation and keeps the partial reply in history.
+Use the pencil beside a chat to rename it. **Edit** below a sent message lets
+you send a revised prompt in a new chat with earlier messages and attachments.
+The original remains in history. Editing an Agent request does not undo prior
+file changes. The new request runs in the currently selected mode and model.
+
 ## Model loading
 
 On Windows and Linux, Phantom lets the engine fit layers to available GPU
@@ -40,12 +49,22 @@ acceleration again. **Monitor** shows **CPU only** for forced CPU runs and
 automatic retries. When upgrading a portable copy, extract it into a fresh
 folder so older GPU libraries do not remain in the runtime directory.
 
+In **Settings → Model performance**, set CPU threads or GPU layers for the
+selected model. Empty fields use the engine defaults. Start with Auto and
+compare the same long reply after changing one setting. CPU-only mode takes
+priority. More threads can slow generation. The settings apply on the next
+message and may reload the model.
+
 ## Performance monitor
 
 Use **Monitor** in the top right to show or hide the compact panel. It remembers
 your preference. Input and output totals follow the current or most recent
 reply in the open chat. Input includes context, and agent runs include the
-model calls made at each step. Speed measures generated tokens per second.
+model calls made at each step. Speed measures generated tokens per second after the first token. Model load
+time and prompt evaluation are excluded. The last reading remains visible
+after a reply ends. When available, the model line shows the CPU threads
+and the size of weights placed on the GPU. GPU memory for computation and
+context is excluded. A GPU label can also mean partial offload.
 
 On Windows and Linux, CPU, RAM and GPU usage are system-wide. The panel
 samples about every two seconds while visible. Windows uses the busiest

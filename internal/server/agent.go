@@ -81,12 +81,15 @@ func (s *Server) agentRun(w http.ResponseWriter, r *http.Request) {
 		Chat: func(ctx context.Context, turn *api.ChatRequest, delta func(string, string)) (*api.Message, error) {
 			turn.Monitor = req.Monitor
 			turn.Options.CPUOnly = req.Options.CPUOnly
+			turn.Options.Threads = req.Options.Threads
+			turn.Options.GPULayers = req.Options.GPULayers
 			return s.agentChat(ctx, turn, delta, func(line api.ChatResponse) {
 				if !req.Monitor || line.EvalCount == 0 && line.PromptEvalCount == 0 {
 					return
 				}
 				current := total
 				current.CPUOnly = line.CPUOnly
+				current.Execution = line.Execution
 				current.Steps++
 				current.Input += line.PromptEvalCount
 				current.Output += line.EvalCount
@@ -153,12 +156,13 @@ func (s *Server) skills(w http.ResponseWriter, r *http.Request) {
 }
 
 type tokenUsage struct {
-	CPUOnly  bool   `json:"cpu_only,omitempty"`
-	Steps    int    `json:"steps"`
-	Type     string `json:"type"`
-	Input    int    `json:"prompt_eval_count"`
-	Output   int    `json:"eval_count"`
-	Duration int64  `json:"eval_duration"`
+	Execution string `json:"execution,omitempty"`
+	CPUOnly   bool   `json:"cpu_only,omitempty"`
+	Steps     int    `json:"steps"`
+	Type      string `json:"type"`
+	Input     int    `json:"prompt_eval_count"`
+	Output    int    `json:"eval_count"`
+	Duration  int64  `json:"eval_duration"`
 }
 
 // agentChat runs one model turn through this server's own /api/chat handler,
